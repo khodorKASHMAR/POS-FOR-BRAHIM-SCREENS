@@ -34,7 +34,7 @@
       </div>
 
       <!-- ITEMS -->
-      <div v-else-if="block.type === 'ITEMS'" class="block block-items">
+      <div v-else-if="block.type === 'ITEMS'" class="block block-items" :style="itemsStyle(block)">
         <div class="items-grid items-head">
           <span>{{ tr('name') }}</span>
           <span class="col-qty">{{ tr('qty') }}</span>
@@ -140,8 +140,11 @@ import {
   uiCurrencyToEnum,
   unitPriceInReceiptCurrency
 } from '../../constants/currency'
-import { normalizeFontSize } from '../../print/blockTypes'
+import { normalizeFontSize, normalizePriceFontSize } from '../../print/blockTypes'
 import { PRINTER_DOTS } from '../../print/escpos'
+import { installReceiptFont } from '../../print/receiptFont'
+
+installReceiptFont()
 
 const props = defineProps({
   template: { type: Object, default: null },
@@ -199,6 +202,13 @@ const fontSizePx = computed(() => normalizeFontSize(props.template?.fontSize))
 const enabledBlocks = computed(() =>
   (props.template?.blocks || []).filter((b) => b && b.enabled !== false)
 )
+
+/** Amounts column size comes from the ITEMS block props (font size in px, width as % of the paper). */
+function itemsStyle(block) {
+  return {
+    '--price-font-size': `${normalizePriceFontSize(block.props?.priceFontSize)}px`
+  }
+}
 
 function headerName(block) {
   if (activeLang.value === 'ar') return block.props?.shopNameAr || block.props?.shopName || ''
@@ -455,15 +465,28 @@ function itemExtras(block, row) {
   margin: 0 auto;
   padding: 10px 8px 14px;
   background: #fff;
-  color: #111;
-  font-family: 'Courier New', Courier, monospace;
+  color: #000;
+  font-family: 'Receipt Sans', Arial, Tahoma, 'Segoe UI', sans-serif;
   font-size: 12px;
   line-height: 1.35;
   border: 1px dashed #c5c5c5;
 }
 
+/* No letter-spacing on Arabic: it would break the joined letters. Space the words instead. */
 .thermal-receipt--rtl {
-  font-family: 'Courier New', Courier, monospace;
+  font-family: 'Receipt Sans', Tahoma, Arial, 'Segoe UI', sans-serif;
+  word-spacing: 0.15em;
+  line-height: 1.5;
+}
+
+/* Digits and Latin text get open spacing. */
+.thermal-receipt:not(.thermal-receipt--rtl) {
+  letter-spacing: 0.04em;
+}
+
+.amt,
+.sum-box__num {
+  letter-spacing: 0.06em;
 }
 
 .block {
@@ -533,6 +556,12 @@ function itemExtras(block, row) {
   text-align: left;
 }
 
+.item-row .col-amt {
+  font-size: var(--price-font-size, 14px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 .item-row {
   padding: 7px 0;
   border-bottom: 1px dotted #bbb;
@@ -592,6 +621,9 @@ function itemExtras(block, row) {
   padding: 3px 4px;
   text-align: center;
   vertical-align: middle;
+  font-weight: 700;
+  /* The font has no weight above bold; a thin stroke makes the sum box print heavier on thermal paper. */
+  -webkit-text-stroke: 0.4px currentColor;
 }
 
 .sum-box__num {

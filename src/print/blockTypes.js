@@ -1,3 +1,13 @@
+/** Font size (px) of the amounts column on item lines. */
+export const PRICE_FONT_SIZE = { min: 10, max: 18, step: 1, default: 14 }
+
+function clampNumber(value, range) {
+  const n = Math.round(Number(value))
+  if (!Number.isFinite(n)) return range.default
+  return Math.min(range.max, Math.max(range.min, n))
+}
+
+export const normalizePriceFontSize = (value) => clampNumber(value, PRICE_FONT_SIZE)
 /**
  * Catalog of print template block types and their editable fields.
  * `toggleable` blocks can be switched off; the rest are always printed.
@@ -58,6 +68,13 @@ export const BLOCK_TYPES = {
         group: 'boldItemDetails',
         default: false,
         dependsOn: 'showPriceAfterDiscount'
+      },
+      {
+        key: 'priceFontSize',
+        labelKey: 'printPriceFontSize',
+        input: 'slider',
+        ...PRICE_FONT_SIZE,
+        unit: 'px'
       }
     ]
   },

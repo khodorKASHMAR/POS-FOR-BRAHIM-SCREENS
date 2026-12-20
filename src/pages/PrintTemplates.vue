@@ -178,9 +178,29 @@
                         v-for="field in inputFields(block)"
                         :key="field.key"
                         class="field"
-                        :class="{ 'field--wide': field.input === 'textarea' || field.key === 'phone' }"
+                        :class="{
+                          'field--wide': field.input === 'textarea' || field.input === 'slider' || field.key === 'phone'
+                        }"
                       >
+                        <div v-if="field.input === 'slider'" class="field-slider">
+                          <div class="field-slider__head">
+                            <span>{{ $t(field.labelKey) }}</span>
+                            <span class="setting-tile__value">{{ sliderValue(block, field) }}{{ field.unit }}</span>
+                          </div>
+                          <v-slider
+                            :model-value="sliderValue(block, field)"
+                            :min="field.min"
+                            :max="field.max"
+                            :step="field.step"
+                            :aria-label="$t(field.labelKey)"
+                            color="primary"
+                            density="compact"
+                            hide-details
+                            @update:model-value="block.props[field.key] = $event"
+                          />
+                        </div>
                         <v-textarea
+                          v-else-if="field.input === 'textarea'"
                           v-if="field.input === 'textarea'"
                           v-model="block.props[field.key]"
                           :label="$t(field.labelKey)"
@@ -260,6 +280,17 @@
               </v-btn>
               <v-btn
                 size="small"
+                color="primary"
+                variant="outlined"
+                prepend-icon="mdi-lock-open-variant-outline"
+                :loading="drawerTesting"
+                :disabled="!pairedPrinter || printerBusy || drawerTesting"
+                @click="testOpenDrawer"
+              >
+                {{ $t('openDrawer') }}
+              </v-btn>
+              <v-btn
+                size="small"
                 color="error"
                 variant="text"
                 :disabled="!pairedPrinter || printerBusy"
@@ -323,47 +354,6 @@
             </div>
           </div>
 
-          <div class="printer-strip" :class="{ 'printer-strip--on': !!pairedDrawer }">
-            <span class="printer-strip__icon">
-              <v-icon size="20">mdi-cash-register</v-icon>
-            </span>
-            <div class="printer-strip__text">
-              <strong>{{ $t('cashDrawerDevice') }}</strong>
-              <small>{{ drawerStatusText }}</small>
-            </div>
-            <div class="printer-strip__actions">
-              <v-btn
-                size="small"
-                color="primary"
-                variant="flat"
-                prepend-icon="mdi-usb"
-                :disabled="!usbSupported || drawerBusy"
-                @click="pairDrawer"
-              >
-                {{ $t('connectUsbPrinter') }}
-              </v-btn>
-              <v-btn
-                size="small"
-                color="primary"
-                variant="outlined"
-                prepend-icon="mdi-lock-open-variant-outline"
-                :loading="drawerTesting"
-                :disabled="(!pairedDrawer && !pairedPrinter) || drawerBusy"
-                @click="testOpenDrawer"
-              >
-                {{ $t('openDrawer') }}
-              </v-btn>
-              <v-btn
-                size="small"
-                color="error"
-                variant="text"
-                :disabled="!pairedDrawer || drawerBusy"
-                @click="unpairDrawer"
-              >
-                {{ $t('forgetPrinter') }}
-              </v-btn>
-            </div>
-          </div>
         </aside>
       </div>
     </div>
@@ -391,13 +381,10 @@ import {
 } from '../print/defaultReceiptTemplate'
 import { useState } from '../store/state'
 import {
-  connectDrawer,
   connectLabelPrinter,
   connectPrinter,
-  forgetDrawer,
   forgetLabelPrinter,
   forgetPrinter,
-  getPairedDrawer,
   getPairedLabelPrinter,
   getPairedPrinter,
   isUsbSupported,
@@ -500,6 +487,11 @@ function canToggleField(block, field) {
 function toggleField(block, field) {
   if (!canToggleField(block, field)) return
   block.props[field.key] = !isFieldOn(block.props, field)
+}
+
+function sliderValue(block, field) {
+  const n = Number(block.props?.[field.key])
+  return Number.isFinite(n) ? n : field.default
 }
 
 function inputFields(block) {
@@ -720,30 +712,8 @@ async function unpairLabelPrinter() {
   pairedLabelPrinter.value = null
 }
 
-const pairedDrawer = ref(getPairedDrawer())
-const drawerPairing = ref(false)
+/** The drawer is wired to the receipt printer, so it needs no pairing of its own. */
 const drawerTesting = ref(false)
-const drawerBusy = computed(() => drawerPairing.value || drawerTesting.value)
-
-const drawerStatusText = computed(() => {
-  if (!usbSupported) return $t('printerUnsupportedBrowser')
-  if (pairedDrawer.value) return `${$t('printerPaired')}: ${pairedDrawer.value.label}`
-  return $t('cashDrawerDeviceHint')
-})
-
-async function pairDrawer() {
-  drawerPairing.value = true
-  error.value = ''
-  successMsg.value = ''
-  try {
-    pairedDrawer.value = await connectDrawer()
-  } catch (e) {
-    console.error(e)
-    if (e?.name !== 'NotFoundError') error.value = $t(printerConnectErrorKey(e, 'drawer'))
-  } finally {
-    drawerPairing.value = false
-  }
-}
 
 async function testOpenDrawer() {
   drawerTesting.value = true
@@ -755,15 +725,9 @@ async function testOpenDrawer() {
   } catch (e) {
     console.error(e)
     error.value = $t(printerErrorKey(e, 'drawer'))
-    pairedDrawer.value = getPairedDrawer()
   } finally {
     drawerTesting.value = false
   }
-}
-
-async function unpairDrawer() {
-  await forgetDrawer()
-  pairedDrawer.value = null
 }
 
 onMounted(load)
@@ -1234,6 +1198,14 @@ onMounted(load)
 
 .field--wide {
   grid-column: 1 / -1;
+}
+
+.field-slider__head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 600;
 }
 
 @media (max-width: 600px) {

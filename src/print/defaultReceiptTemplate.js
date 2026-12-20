@@ -1,4 +1,4 @@
-import { RECEIPT_FONT_SIZE } from './blockTypes'
+import { PRICE_FONT_SIZE, RECEIPT_FONT_SIZE } from './blockTypes'
 
 /**
  * Default RECEIPT_80 template used as API fallback and builder reset.
@@ -33,7 +33,8 @@ export function createDefaultReceiptBlocks() {
         showPriceAfterDiscount: true,
         boldBasePrice: false,
         boldDiscount: false,
-        boldPriceAfterDiscount: false
+        boldPriceAfterDiscount: false,
+        priceFontSize: PRICE_FONT_SIZE.default
       }
     },
     {

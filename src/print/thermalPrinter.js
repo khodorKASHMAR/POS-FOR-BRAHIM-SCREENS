@@ -1,13 +1,13 @@
 export const PRINTER_STORAGE_KEY = 'thermalPrinter'
 export const LABEL_PRINTER_STORAGE_KEY = 'labelPrinter'
-export const DRAWER_STORAGE_KEY = 'cashDrawerDevice'
+/** Old separate drawer pairing; the drawer now opens through the receipt printer, so it is discarded. */
+const LEGACY_DRAWER_STORAGE_KEY = 'cashDrawerDevice'
 export const LABEL_OFFSET_STORAGE_KEY = 'labelOffset'
 export const LABEL_TEXT_SIZE_STORAGE_KEY = 'labelTextSize'
 /** Pairings and label layout that must survive logout (localStorage.clear). */
 export const PRINTER_STORAGE_KEYS = [
   PRINTER_STORAGE_KEY,
   LABEL_PRINTER_STORAGE_KEY,
-  DRAWER_STORAGE_KEY,
   LABEL_OFFSET_STORAGE_KEY,
   LABEL_TEXT_SIZE_STORAGE_KEY
 ]
@@ -126,20 +126,17 @@ const channels = []
 
 /**
  * One paired USB printer with its own saved pref and serialized job queue.
- * @param {{ storageKey: string, adoptGrantedDevices: boolean, shareable?: boolean }} options
+ * @param {{ storageKey: string, adoptGrantedDevices: boolean }} options
  *   adoptGrantedDevices: when nothing is paired, reconnect may adopt any USB device the site was granted
  *   (skipping devices paired to another channel).
- *   shareable: the channel may use a device that another channel uses (a cash drawer wired through the receipt
- *   printer), and other channels ignore it when checking whether a device is taken.
  */
-function createPrinterChannel({ storageKey, adoptGrantedDevices, shareable = false }) {
+function createPrinterChannel({ storageKey, adoptGrantedDevices }) {
   /** @type {{ label: string, device: USBDevice, write: (bytes: Uint8Array) => Promise<void> } | null} */
   let active = null
   let queue = Promise.resolve()
 
   const channel = {
     storageKey,
-    shareable,
     get active() {
       return active
     },
@@ -167,11 +164,10 @@ function createPrinterChannel({ storageKey, adoptGrantedDevices, shareable = fal
     return pref ? { label: pref.label } : null
   }
 
-  const otherChannels = () => channels.filter((c) => c !== channel && !c.shareable)
+  const otherChannels = () => channels.filter((c) => c !== channel)
 
   /** Paired to another channel by serial number, or currently open there. */
   const usedElsewhere = (device) =>
-    !shareable &&
     otherChannels().some((c) => {
       if (c.active?.device === device) return true
       const pref = readPref(c.storageKey)
@@ -301,21 +297,18 @@ export const forgetLabelPrinter = labelChannel.forget
 /** Send raw TSPL bytes to the label printer. */
 export const printLabelBytes = labelChannel.printBytes
 
-const drawerChannel = createPrinterChannel({ storageKey: DRAWER_STORAGE_KEY, adoptGrantedDevices: false, shareable: true })
-
-/** Saved cash drawer device label, or null when none was paired in this browser. */
-export const getPairedDrawer = drawerChannel.getPaired
-export const connectDrawer = drawerChannel.connect
-export const reconnectDrawer = drawerChannel.reconnect
-export const forgetDrawer = drawerChannel.forget
+try {
+  localStorage.removeItem(LEGACY_DRAWER_STORAGE_KEY)
+} catch {
+  /* storage unavailable */
+}
 
 /** ESC p m t1 t2: pulse drawer pin 2 and pin 5 (200 ms on, 500 ms off) so either wiring opens. */
 const DRAWER_KICK_BYTES = new Uint8Array([0x1b, 0x70, 0x00, 0x64, 0xfa, 0x1b, 0x70, 0x01, 0x64, 0xfa])
 
-/** Open the cash drawer through the paired drawer device, or through the receipt printer when none is paired. */
+/** Open the cash drawer wired to the paired receipt printer (RJ11/RJ12 "DK" port). */
 export function openCashDrawer() {
-  const channel = drawerChannel.getPaired() ? drawerChannel : receiptChannel
-  return channel.printBytes(DRAWER_KICK_BYTES)
+  return receiptChannel.printBytes(DRAWER_KICK_BYTES)
 }
 
 if (isUsbSupported()) {
@@ -325,6 +318,5 @@ if (isUsbSupported()) {
   navigator.usb.addEventListener('connect', () => {
     if (!receiptChannel.isActive()) void receiptChannel.reconnect()
     if (!labelChannel.isActive()) void labelChannel.reconnect()
-    if (!drawerChannel.isActive()) void drawerChannel.reconnect()
   })
 }
