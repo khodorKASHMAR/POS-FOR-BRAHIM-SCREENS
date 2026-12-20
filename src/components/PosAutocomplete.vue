@@ -56,6 +56,7 @@
         class="pos-ac__dropdown"
         :dir="textDir"
         :style="dropdownStyle"
+        @scroll.passive="onDropdownScroll"
       >
         <div v-if="!items.length && !loading" class="pos-ac__empty">
           {{ noDataText }}
@@ -76,6 +77,9 @@
             {{ getItemTitle(item) }}
           </slot>
         </button>
+        <div v-if="loadingMore" class="pos-ac__more">
+          <span class="pos-ac__spinner" />
+        </div>
       </div>
     </Teleport>
   </div>
@@ -100,10 +104,17 @@ const props = defineProps({
   errorMessage: { type: String, default: '' },
   noDataText: { type: String, default: 'No results' },
   /** When true, keep input locked after selection (like IAutocomplete). */
-  lockOnSelect: { type: Boolean, default: true }
+  lockOnSelect: { type: Boolean, default: true },
+  /** Clear the typed query after a selection (useful for add-to-list flows). */
+  clearOnSelect: { type: Boolean, default: false },
+  /** Parent has another page of results for infinite scroll in the dropdown. */
+  hasMore: { type: Boolean, default: false },
+  loadingMore: { type: Boolean, default: false },
+  /** Optional CSS selector; dropdown width/left match closest ancestor (e.g. full search field). */
+  dropdownAnchor: { type: String, default: '' }
 })
 
-const emit = defineEmits(['update:search'])
+const emit = defineEmits(['update:search', 'load-more'])
 const modelValue = defineModel({ default: null })
 
 const state = useState()
@@ -138,6 +149,8 @@ const dropdownStyle = computed(() => ({
   top: `${dropdownPos.value.top}px`,
   left: `${dropdownPos.value.left}px`,
   width: `${dropdownPos.value.width}px`,
+  minWidth: `${dropdownPos.value.width}px`,
+  boxSizing: 'border-box',
   zIndex: 4000
 }))
 
@@ -181,8 +194,12 @@ function syncSearchFromModel() {
 }
 
 function calcPosition() {
-  if (!trigger.value) return
-  const rect = trigger.value.getBoundingClientRect()
+  const anchor = props.dropdownAnchor
+    ? container.value?.closest(props.dropdownAnchor)
+    : null
+  const el = anchor || container.value || trigger.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
   dropdownPos.value = {
     top: rect.bottom + 4,
     left: rect.left,
@@ -222,9 +239,17 @@ function onInput() {
 
 function selectItem(item) {
   modelValue.value = props.returnObject ? item : getItemValue(item)
-  searchQuery.value = getItemTitle(item)
   showDropdown.value = false
   highlightedIndex.value = -1
+  if (props.clearOnSelect) {
+    searchQuery.value = ''
+    nextTick(() => {
+      searchQuery.value = ''
+      emit('update:search', '')
+    })
+    return
+  }
+  searchQuery.value = getItemTitle(item)
 }
 
 function clearValue() {
@@ -265,6 +290,15 @@ function onDocPointer(e) {
 
 function onScrollOrResize() {
   if (showDropdown.value) calcPosition()
+}
+
+function onDropdownScroll(e) {
+  const el = e?.target
+  if (!el || !props.hasMore || props.loadingMore || props.loading) return
+  const remaining = el.scrollHeight - el.scrollTop - el.clientHeight
+  if (remaining <= 48) {
+    emit('load-more')
+  }
 }
 
 watch(modelValue, () => syncSearchFromModel(), { immediate: true })
@@ -498,6 +532,12 @@ onUnmounted(() => {
   text-align: center;
   color: #94a3b8;
   font-size: 0.88rem;
+}
+
+.pos-ac__more {
+  display: flex;
+  justify-content: center;
+  padding: 0.55rem 0;
 }
 
 .pos-ac__option {

@@ -1,0 +1,13 @@
+---
+description: Token-efficient codebase search. After graphify orientation, grep and read only matching sections.
+alwaysApply: true
+---
+
+Find code with targeted search. Do not open whole files to explore.
+
+1. Follow the graphify rule first when exploring the codebase.
+2. After graphify orients you, Grep for the symbol, string, endpoint, or filename.
+3. After a match, Read only the relevant section (use offset/limit around the match).
+4. Use Glob only to locate files by name.
+5. Do not read generated or bulky paths: `graphify-out/graph.json`, `graphify-out/graph.html`, `node_modules/`, `dist/`, `.gradle-agent-home/`, `build/`.
+6. Do not read unrelated skill files unless the user names that skill. The graphify skill may be read when the graphify rule requires it.

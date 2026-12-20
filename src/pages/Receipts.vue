@@ -484,6 +484,7 @@ import ReceiptService from '../services/ReceiptService'
 import { useState } from '../store/state'
 import { isDollarReceipt } from '../constants/currency'
 import { printerErrorKey } from '../print/thermalPrinter'
+import { translateApiError } from '../utils/apiError'
 
 const props = defineProps({
   mode: {
@@ -711,9 +712,7 @@ async function confirmDeleteDraft() {
     if (receipts.value.length === 1 && pagination.page > 1) pagination.page -= 1
     await loadReceipts()
   } catch (err) {
-    const message = err?.response?.data?.message
-    const key = message === 'errors.only.draft.receipt.can.be.deleted' ? 'onlyDraftCanBeDeleted' : 'errorDeletingDraft'
-    $notification($t(key), 'error')
+    $notification(translateApiError(err, $t, 'errorDeletingDraft'), 'error')
   } finally {
     deletingId.value = null
   }

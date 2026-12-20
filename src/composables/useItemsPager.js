@@ -17,7 +17,8 @@ export { ITEMS_PAGE_SIZE }
 export function useItemsPager({
   windowEnabled = ITEMS_WINDOW_ENABLED,
   maxPages = ITEMS_MAX_PAGES,
-  applyChange = (mutate) => mutate()
+  applyChange = (mutate) => mutate(),
+  inStockOnly = false
 } = {}) {
   const windowPages = shallowRef([])
   const firstPage = ref(0)
@@ -52,7 +53,8 @@ export function useItemsPager({
       const response = await ItemService.getUserItems({
         ...filters,
         page: pageIndex,
-        size: ITEMS_PAGE_SIZE
+        size: ITEMS_PAGE_SIZE,
+        inStockOnly
       })
       if (seq !== requestSeq) return null
       const rows = response?.data?.data || []

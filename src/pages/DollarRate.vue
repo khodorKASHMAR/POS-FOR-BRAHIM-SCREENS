@@ -73,6 +73,7 @@
 
 <script setup>
 import { computed, getCurrentInstance, onMounted, ref } from 'vue'
+import { translateApiError } from '../utils/apiError'
 import TopBar from '../components/TopBar.vue'
 import CurrencyRateService from '../services/CurrencyRateService'
 import { useState } from '../store/state'
@@ -119,7 +120,7 @@ const handleSave = async () => {
     localStorage.setItem('exchangeRate', savedRate.toString())
     $notification($t('dollarRateUpdated'), 'success')
   } catch (error) {
-    $notification(error?.response?.data?.message || $t('dollarRateUpdateFailed'), 'error')
+    $notification(translateApiError(error, $t, 'dollarRateUpdateFailed'), 'error')
   } finally {
     saving.value = false
   }

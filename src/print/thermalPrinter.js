@@ -1,11 +1,13 @@
 export const PRINTER_STORAGE_KEY = 'thermalPrinter'
 export const LABEL_PRINTER_STORAGE_KEY = 'labelPrinter'
+export const DRAWER_STORAGE_KEY = 'cashDrawerDevice'
 export const LABEL_OFFSET_STORAGE_KEY = 'labelOffset'
 export const LABEL_TEXT_SIZE_STORAGE_KEY = 'labelTextSize'
 /** Pairings and label layout that must survive logout (localStorage.clear). */
 export const PRINTER_STORAGE_KEYS = [
   PRINTER_STORAGE_KEY,
   LABEL_PRINTER_STORAGE_KEY,
+  DRAWER_STORAGE_KEY,
   LABEL_OFFSET_STORAGE_KEY,
   LABEL_TEXT_SIZE_STORAGE_KEY
 ]
@@ -29,11 +31,12 @@ export class PrinterError extends Error {
 /**
  * Translation key for a failed print.
  * @param {unknown} error
- * @param {'receipt' | 'label'} kind
+ * @param {'receipt' | 'label' | 'drawer'} kind
  */
 export function printerErrorKey(error, kind = 'receipt') {
   if (error?.code === PRINTER_TIMEOUT) return 'printerNotResponding'
   if (error?.code === PRINTER_NOT_CONNECTED) return kind === 'label' ? 'labelPrinterNotConnected' : 'printerNotConnected'
+  if (kind === 'drawer') return 'drawerOpenFailed'
   return kind === 'label' ? 'labelPrintFailed' : 'receiptPrintFailed'
 }
 
@@ -123,17 +126,20 @@ const channels = []
 
 /**
  * One paired USB printer with its own saved pref and serialized job queue.
- * @param {{ storageKey: string, adoptGrantedDevices: boolean }} options
+ * @param {{ storageKey: string, adoptGrantedDevices: boolean, shareable?: boolean }} options
  *   adoptGrantedDevices: when nothing is paired, reconnect may adopt any USB device the site was granted
  *   (skipping devices paired to another channel).
+ *   shareable: the channel may use a device that another channel uses (a cash drawer wired through the receipt
+ *   printer), and other channels ignore it when checking whether a device is taken.
  */
-function createPrinterChannel({ storageKey, adoptGrantedDevices }) {
+function createPrinterChannel({ storageKey, adoptGrantedDevices, shareable = false }) {
   /** @type {{ label: string, device: USBDevice, write: (bytes: Uint8Array) => Promise<void> } | null} */
   let active = null
   let queue = Promise.resolve()
 
   const channel = {
     storageKey,
+    shareable,
     get active() {
       return active
     },
@@ -161,10 +167,11 @@ function createPrinterChannel({ storageKey, adoptGrantedDevices }) {
     return pref ? { label: pref.label } : null
   }
 
-  const otherChannels = () => channels.filter((c) => c !== channel)
+  const otherChannels = () => channels.filter((c) => c !== channel && !c.shareable)
 
   /** Paired to another channel by serial number, or currently open there. */
   const usedElsewhere = (device) =>
+    !shareable &&
     otherChannels().some((c) => {
       if (c.active?.device === device) return true
       const pref = readPref(c.storageKey)
@@ -294,6 +301,23 @@ export const forgetLabelPrinter = labelChannel.forget
 /** Send raw TSPL bytes to the label printer. */
 export const printLabelBytes = labelChannel.printBytes
 
+const drawerChannel = createPrinterChannel({ storageKey: DRAWER_STORAGE_KEY, adoptGrantedDevices: false, shareable: true })
+
+/** Saved cash drawer device label, or null when none was paired in this browser. */
+export const getPairedDrawer = drawerChannel.getPaired
+export const connectDrawer = drawerChannel.connect
+export const reconnectDrawer = drawerChannel.reconnect
+export const forgetDrawer = drawerChannel.forget
+
+/** ESC p m t1 t2: pulse drawer pin 2 and pin 5 (200 ms on, 500 ms off) so either wiring opens. */
+const DRAWER_KICK_BYTES = new Uint8Array([0x1b, 0x70, 0x00, 0x64, 0xfa, 0x1b, 0x70, 0x01, 0x64, 0xfa])
+
+/** Open the cash drawer through the paired drawer device, or through the receipt printer when none is paired. */
+export function openCashDrawer() {
+  const channel = drawerChannel.getPaired() ? drawerChannel : receiptChannel
+  return channel.printBytes(DRAWER_KICK_BYTES)
+}
+
 if (isUsbSupported()) {
   navigator.usb.addEventListener('disconnect', (e) => {
     channels.forEach((c) => c.detach(e.device))
@@ -301,5 +325,6 @@ if (isUsbSupported()) {
   navigator.usb.addEventListener('connect', () => {
     if (!receiptChannel.isActive()) void receiptChannel.reconnect()
     if (!labelChannel.isActive()) void labelChannel.reconnect()
+    if (!drawerChannel.isActive()) void drawerChannel.reconnect()
   })
 }

@@ -5,7 +5,7 @@ import { uiCurrencyToEnum } from '../constants/currency.js'
 function buildReceiptPayload(receipt) {
   const currency =
     receipt.currency != null ? Number(receipt.currency) : uiCurrencyToEnum(receipt.isReceiptDollar === false ? 'LBP' : 'USD')
-  return {
+  const payload = {
     total: receipt.total,
     customerName: receipt.customerName || '',
     isReceiptDiscountPercent: receipt.isReceiptDiscountPercent ?? false,
@@ -24,6 +24,8 @@ function buildReceiptPayload(receipt) {
       subTotal: Number(ri.subTotal) ?? 0
     }))
   }
+  if (receipt.id) payload.id = receipt.id
+  return payload
 }
 
 /**
@@ -106,6 +108,13 @@ export function getReceiptItems(receiptId) {
   return PosAxios.get(`/receipt/${receiptId}/items`)
 }
 
+/**
+ * Paid receipt by printed/scanned UUID for the returns desk.
+ */
+export function getPaidReceiptForReturn(code) {
+  return PosAxios.get(`/receipt/code/${encodeURIComponent(String(code || '').trim())}`)
+}
+
 export default {
   saveReceipt,
   saveDraft,
@@ -114,5 +123,6 @@ export default {
   searchUserReceipts,
   searchUserDrafts,
   getReceiptDetails,
-  getReceiptItems
+  getReceiptItems,
+  getPaidReceiptForReturn
 }

@@ -322,6 +322,48 @@
               </v-btn>
             </div>
           </div>
+
+          <div class="printer-strip" :class="{ 'printer-strip--on': !!pairedDrawer }">
+            <span class="printer-strip__icon">
+              <v-icon size="20">mdi-cash-register</v-icon>
+            </span>
+            <div class="printer-strip__text">
+              <strong>{{ $t('cashDrawerDevice') }}</strong>
+              <small>{{ drawerStatusText }}</small>
+            </div>
+            <div class="printer-strip__actions">
+              <v-btn
+                size="small"
+                color="primary"
+                variant="flat"
+                prepend-icon="mdi-usb"
+                :disabled="!usbSupported || drawerBusy"
+                @click="pairDrawer"
+              >
+                {{ $t('connectUsbPrinter') }}
+              </v-btn>
+              <v-btn
+                size="small"
+                color="primary"
+                variant="outlined"
+                prepend-icon="mdi-lock-open-variant-outline"
+                :loading="drawerTesting"
+                :disabled="(!pairedDrawer && !pairedPrinter) || drawerBusy"
+                @click="testOpenDrawer"
+              >
+                {{ $t('openDrawer') }}
+              </v-btn>
+              <v-btn
+                size="small"
+                color="error"
+                variant="text"
+                :disabled="!pairedDrawer || drawerBusy"
+                @click="unpairDrawer"
+              >
+                {{ $t('forgetPrinter') }}
+              </v-btn>
+            </div>
+          </div>
         </aside>
       </div>
     </div>
@@ -349,13 +391,17 @@ import {
 } from '../print/defaultReceiptTemplate'
 import { useState } from '../store/state'
 import {
+  connectDrawer,
   connectLabelPrinter,
   connectPrinter,
+  forgetDrawer,
   forgetLabelPrinter,
   forgetPrinter,
+  getPairedDrawer,
   getPairedLabelPrinter,
   getPairedPrinter,
   isUsbSupported,
+  openCashDrawer,
   printerConnectErrorKey,
   printerErrorKey
 } from '../print/thermalPrinter'
@@ -674,6 +720,52 @@ async function unpairLabelPrinter() {
   pairedLabelPrinter.value = null
 }
 
+const pairedDrawer = ref(getPairedDrawer())
+const drawerPairing = ref(false)
+const drawerTesting = ref(false)
+const drawerBusy = computed(() => drawerPairing.value || drawerTesting.value)
+
+const drawerStatusText = computed(() => {
+  if (!usbSupported) return $t('printerUnsupportedBrowser')
+  if (pairedDrawer.value) return `${$t('printerPaired')}: ${pairedDrawer.value.label}`
+  return $t('cashDrawerDeviceHint')
+})
+
+async function pairDrawer() {
+  drawerPairing.value = true
+  error.value = ''
+  successMsg.value = ''
+  try {
+    pairedDrawer.value = await connectDrawer()
+  } catch (e) {
+    console.error(e)
+    if (e?.name !== 'NotFoundError') error.value = $t(printerConnectErrorKey(e, 'drawer'))
+  } finally {
+    drawerPairing.value = false
+  }
+}
+
+async function testOpenDrawer() {
+  drawerTesting.value = true
+  error.value = ''
+  successMsg.value = ''
+  try {
+    await openCashDrawer()
+    successMsg.value = $t('drawerOpenSent')
+  } catch (e) {
+    console.error(e)
+    error.value = $t(printerErrorKey(e, 'drawer'))
+    pairedDrawer.value = getPairedDrawer()
+  } finally {
+    drawerTesting.value = false
+  }
+}
+
+async function unpairDrawer() {
+  await forgetDrawer()
+  pairedDrawer.value = null
+}
+
 onMounted(load)
 </script>
 
@@ -687,9 +779,11 @@ onMounted(load)
 }
 
 .pt-page {
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: 1rem 1.25rem 2.5rem;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  box-sizing: border-box;
+  padding: 0.75rem 0.5rem 2.5rem;
 }
 
 /* Hero */
@@ -777,9 +871,15 @@ onMounted(load)
 /* Layout */
 .pt-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 400px;
-  gap: 1.1rem;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 26.5rem);
+  gap: 0.85rem;
   align-items: start;
+}
+
+@media (min-width: 1600px) {
+  .pt-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(380px, 30rem);
+  }
 }
 
 @media (max-width: 1000px) {
@@ -795,6 +895,12 @@ onMounted(load)
   border-radius: 20px;
   box-shadow: 0 12px 30px rgba(15, 23, 42, 0.06);
   padding: 1rem;
+  min-width: 0;
+}
+
+.pt-builder {
+  container-type: inline-size;
+  container-name: pt-builder;
 }
 
 .pt-preview {
@@ -1133,6 +1239,12 @@ onMounted(load)
 @media (max-width: 600px) {
   .field-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@container pt-builder (min-width: 980px) {
+  .field-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

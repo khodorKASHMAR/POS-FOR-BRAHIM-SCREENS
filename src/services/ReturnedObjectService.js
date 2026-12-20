@@ -2,7 +2,12 @@ import PosAxios from './index.js'
 
 export default {
   /**
-   * @param {{ customerName?: string, currency: number, items: { itemId: string, price: number }[] }} payload
+   * @param {{
+   *   receiptId?: string,
+   *   customerName?: string,
+   *   currency: number,
+   *   items: { itemId: string, receiptItemId?: string, quantity: number, price: number }[]
+   * }} payload
    */
   createReturn(payload) {
     return PosAxios.post('/returned-object', payload)

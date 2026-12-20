@@ -44,15 +44,8 @@ export function createDefaultReceiptBlocks() {
         showTotalUsd: true,
         showTotalLbp: true,
         showSubtotal: true,
-        showTotalDiscount: true,
-        showCurrencyRate: true
+        showTotalDiscount: true
       }
-    },
-    {
-      id: 'pay-1',
-      type: 'PAYMENT',
-      enabled: true,
-      props: {}
     },
     {
       id: 'custom-1',
@@ -68,6 +61,12 @@ export function createDefaultReceiptBlocks() {
         footerEn: 'Thank you for your visit',
         footerAr: 'شكراً لزيارتكم'
       }
+    },
+    {
+      id: 'barcode-1',
+      type: 'BARCODE',
+      enabled: true,
+      props: {}
     }
   ]
 }
@@ -90,7 +89,7 @@ export function createDefaultReceiptTemplate() {
 export function createSampleReceiptData() {
   return {
     details: {
-      receiptId: 'sample-receipt',
+      receiptId: '3f1c2a80-7b44-4e1a-9c2d-6a8e0b1f4d27',
       customerName: 'Walk-in',
       employeeName: 'Cashier',
       receiptDate: '2026-08-12T14:30:00',

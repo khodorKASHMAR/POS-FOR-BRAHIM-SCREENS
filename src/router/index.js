@@ -9,6 +9,7 @@ import Returns from '../pages/Returns.vue'
 import Dashboard from '../pages/Dashboard.vue'
 import LoginPage from '../pages/LoginPage.vue'
 import PrintTemplates from '../pages/PrintTemplates.vue'
+import StockIntake from '../pages/StockIntake.vue'
 import { useUserStore } from '../store/user'
 
 const routes = [
@@ -60,6 +61,12 @@ const routes = [
     name: 'AddItems',
     component: AddItems,
     meta: { requiresAuth: true, menuCode: 'add-items' }
+  },
+  {
+    path: '/stock-intake',
+    name: 'StockIntake',
+    component: StockIntake,
+    meta: { requiresAuth: true, menuCode: 'stock-intake' }
   },
   {
     path: '/users',

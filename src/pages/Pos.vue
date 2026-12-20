@@ -52,6 +52,8 @@
               v-for="i in gridItems"
               :key="i.id"
               :item="i"
+              :available-stock="remainingAvailable(i)"
+              :show-category="cat === 'all'"
               @click="addItemToCart(i)"
             />
           </div>
@@ -77,11 +79,12 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted, onUnmounted, onActivated, inject } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted, onActivated, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useState } from '../store/state'
 import { translations } from '../i18n/translations'
 import { isDollarCurrency } from '../constants/currency'
+import { translateApiError } from '../utils/apiError'
 import ReceiptService from '../services/ReceiptService'
 import HomeItemCard from '../components/HomeItemCard.vue'
 import OrderItemsList from '../components/OrderItemsList.vue'
@@ -112,7 +115,10 @@ const {
   reload,
   loadMore,
   loadPrevious
-} = useItemsPager({ applyChange: (mutate) => keepScrollAnchor(gridRef.value, mutate) })
+} = useItemsPager({
+  inStockOnly: true,
+  applyChange: (mutate) => keepScrollAnchor(gridRef.value, mutate)
+})
 
 useInfiniteScroll(sentinelRef, loadMore, () => hasMore.value && !itemsLoading.value)
 useInfiniteScroll(topSentinelRef, loadPrevious, () => hasPrevious.value && !itemsLoading.value)
@@ -139,6 +145,17 @@ watch(search, () => {
   }
   searchTimer = setTimeout(reloadItems, 300)
 })
+
+const reservedByItemId = computed(() => orderListRef.value?.cartQuantityByItemId || {})
+const draftReservedByItemId = computed(() => orderListRef.value?.draftReservedByItemId || {})
+
+function remainingAvailable(item) {
+  const stock = Number(item?.availableStock)
+  if (!Number.isFinite(stock)) return null
+  const reserved = Number(reservedByItemId.value[String(item.id)]) || 0
+  const heldByDraft = Number(draftReservedByItemId.value[String(item.id)]) || 0
+  return Math.max(0, stock + heldByDraft - reserved)
+}
 
 function addItemToCart(item) {
   orderListRef.value?.addItemToCart(item)
@@ -172,12 +189,22 @@ const handlePlaceOrder = async (orderData) => {
     if (route.query.draftId) {
       router.replace({ path: '/', query: {} })
     }
+    await reloadItems()
   } catch (err) {
     console.error('Failed to save receipt:', err)
     if (typeof $notification === 'function') {
-      $notification(err?.response?.data?.message || $t('receiptSaveFailed'), 'error', 5000)
+      $notification(receiptSaveErrorMessage(err), 'error', 5000)
     }
   }
+}
+
+const INSUFFICIENT_STOCK_ERRORS = {
+  'errors.stock.available.would.be.negative': 'insufficientStock',
+  'errors.item.out.of.stock': 'insufficientStock'
+}
+
+function receiptSaveErrorMessage(err, fallbackKey = 'receiptSaveFailed') {
+  return translateApiError(err, $t, fallbackKey, INSUFFICIENT_STOCK_ERRORS)
 }
 
 const handleSaveDraft = async (orderData) => {
@@ -193,10 +220,14 @@ const handleSaveDraft = async (orderData) => {
     if (typeof $notification === 'function') {
       $notification($t('draftSaved'), 'success', 3000)
     }
+    if (route.query.draftId) {
+      router.replace({ path: '/', query: {} })
+    }
+    await reloadItems()
   } catch (err) {
     console.error('Failed to save draft:', err)
     if (typeof $notification === 'function') {
-      $notification(err?.response?.data?.message || $t('draftSaveFailed'), 'error', 5000)
+      $notification(receiptSaveErrorMessage(err, 'draftSaveFailed'), 'error', 5000)
     }
   }
 }
@@ -217,6 +248,7 @@ async function loadDraftFromQuery() {
       details,
       items: itemsView?.items || []
     })
+    orderListRef.value?.syncCatalogStock(gridItems.value)
   } catch (err) {
     console.error('Failed to load draft:', err)
     if (typeof $notification === 'function') {
@@ -259,6 +291,10 @@ onActivated(async () => {
 
 watch(() => route.query.draftId, async () => {
   await loadDraftFromQuery()
+})
+
+watch(gridItems, (rows) => {
+  orderListRef.value?.syncCatalogStock(rows)
 })
 
 watch(() => state.lang, () => {

@@ -70,8 +70,7 @@ export const BLOCK_TYPES = {
       { key: 'showTotalLbp', labelKey: 'totalInLbp', input: 'boolean', group: 'totalCurrencies', requireOne: true },
       { key: 'showTotalUsd', labelKey: 'totalInUsd', input: 'boolean', group: 'totalCurrencies', requireOne: true },
       { key: 'showSubtotal', labelKey: 'subtotal', input: 'boolean', group: 'totalsExtraDetails' },
-      { key: 'showTotalDiscount', labelKey: 'totalDiscount', input: 'boolean', group: 'totalsExtraDetails' },
-      { key: 'showCurrencyRate', labelKey: 'dollarRate', input: 'boolean', group: 'totalsExtraDetails' }
+      { key: 'showTotalDiscount', labelKey: 'totalDiscount', input: 'boolean', group: 'totalsExtraDetails' }
     ]
   },
   PAYMENT: {
@@ -106,11 +105,7 @@ export const BLOCK_TYPES = {
     labelKey: 'printBlockBarcode',
     icon: 'mdi-barcode',
     toggleable: true,
-    fields: [
-      { key: 'valueField', labelKey: 'barcodeValueField', input: 'text' },
-      { key: 'showName', labelKey: 'showItemName', input: 'boolean' },
-      { key: 'showPrice', labelKey: 'showItemPrice', input: 'boolean' }
-    ]
+    fields: []
   }
 }
 
@@ -119,9 +114,9 @@ export const RECEIPT_BLOCK_ORDER = [
   'META',
   'ITEMS',
   'TOTALS',
-  'PAYMENT',
   'CUSTOM_TEXT',
-  'FOOTER'
+  'FOOTER',
+  'BARCODE'
 ]
 
 export const RECEIPT_CURRENCY_OPTIONS = ['USD', 'LBP', 'SYSTEM']

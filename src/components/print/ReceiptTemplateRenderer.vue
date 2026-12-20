@@ -62,48 +62,44 @@
 
       <!-- TOTALS -->
       <div v-else-if="block.type === 'TOTALS'" class="block block-totals">
-        <div v-if="hasReceiptDiscount && block.props?.showSubtotal !== false" class="totals-row">
-          <span>{{ tr('subtotal') }}</span>
-          <span class="amt">{{ money(itemsSubtotal) }}</span>
-        </div>
-        <div v-if="hasReceiptDiscount && block.props?.showTotalDiscount !== false" class="totals-row">
-          <span>{{ tr('discount') }}</span>
-          <span class="amt">{{ formatReceiptDiscount(details) }}</span>
-        </div>
-        <div class="totals-grand">
-          <div
-            v-for="(currency, idx) in totalCurrencies(block)"
-            :key="currency"
-            class="totals-row totals-row--grand"
-          >
-            <span>{{ idx === 0 ? tr('total') : '' }}</span>
-            <span class="amt">{{ moneyIn(details?.total, currency) }}</span>
-          </div>
-        </div>
-        <div v-if="block.props?.showCurrencyRate !== false && lbpRate > 1" class="totals-row totals-row--muted">
-          <span>{{ tr('dollarRate') }}</span>
-          <span class="amt">{{ formatAmount(lbpRate, CurrencyEnum.LBP) }}</span>
-        </div>
-      </div>
-
-      <!-- PAYMENT -->
-      <div v-else-if="block.type === 'PAYMENT'" class="block block-payment">
-        <div v-if="Number(details?.payWish)" class="pay-row">
-          <span>Whish</span>
-          <span class="amt">{{ formatPayWish(details) }}</span>
-        </div>
-        <div v-if="Number(details?.payDollar)" class="pay-row">
-          <span>{{ isRtl ? 'دولار' : 'USD' }}</span>
-          <span class="amt">{{ formatAmount(details.payDollar, CurrencyEnum.DOLLAR) }}</span>
-        </div>
-        <div v-if="Number(details?.payLebanese)" class="pay-row">
-          <span>{{ isRtl ? 'ليرة' : 'LBP' }}</span>
-          <span class="amt">{{ formatAmount(details.payLebanese, CurrencyEnum.LBP) }}</span>
-        </div>
-        <div class="pay-row">
-          <span>{{ tr('returnedToUser') }}</span>
-          <span class="amt">{{ formatAmount(details?.returnedToUserValue || 0, CurrencyEnum.LBP) }}</span>
-        </div>
+        <table class="sum-box">
+          <tbody>
+            <tr v-if="showSumRow(block, 'subtotal')">
+              <td
+                v-for="cell in sumCells(block, 'subtotal')"
+                :key="cell.kind"
+                :class="cell.class"
+                :dir="cell.dir"
+              >{{ cell.text }}</td>
+            </tr>
+            <tr v-if="showSumRow(block, 'discount')">
+              <td
+                v-for="cell in sumCells(block, 'discount')"
+                :key="cell.kind"
+                :class="cell.class"
+                :dir="cell.dir"
+              >{{ cell.text }}</td>
+            </tr>
+            <tr class="sum-box__grand">
+              <td
+                v-for="cell in spanCells(block, 'grand')"
+                :key="cell.kind"
+                :class="cell.class"
+                :colspan="cell.colspan"
+                :dir="cell.dir"
+              >{{ cell.text }}</td>
+            </tr>
+            <tr v-if="altCurrency(block) != null" class="sum-box__alt">
+              <td
+                v-for="cell in spanCells(block, 'alt')"
+                :key="cell.kind"
+                :class="cell.class"
+                :colspan="cell.colspan"
+                :dir="cell.dir"
+              >{{ cell.text }}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
 
       <!-- CUSTOM_TEXT -->
@@ -117,9 +113,15 @@
         <p class="footer-text">{{ footerText(block) }}</p>
       </div>
 
-      <!-- BARCODE placeholder (future ITEM_LABEL) -->
+      <!-- Receipt id as CODE128. Hyphens are omitted so the bars stay one printer-dot wide on 80mm. -->
       <div v-else-if="block.type === 'BARCODE'" class="block block-barcode">
-        <div class="barcode-placeholder">||||| {{ block.props?.valueField || 'barcode' }} |||||</div>
+        <canvas
+          v-if="receiptBarcodeValue"
+          :ref="(el) => drawReceiptBarcode(el, receiptBarcodeValue)"
+          class="receipt-barcode-canvas"
+        />
+        <div v-if="receiptBarcodeValue" class="receipt-barcode-text" dir="ltr">{{ receiptBarcodeValue }}</div>
+        <div v-else class="barcode-placeholder">—</div>
       </div>
     </template>
   </div>
@@ -127,6 +129,7 @@
 
 <script setup>
 import { computed } from 'vue'
+import JsBarcode from 'jsbarcode'
 import { useState } from '../../store/state'
 import { t } from '../../i18n/translations'
 import { CurrencyEnum } from '../../constants/enums'
@@ -138,6 +141,7 @@ import {
   unitPriceInReceiptCurrency
 } from '../../constants/currency'
 import { normalizeFontSize } from '../../print/blockTypes'
+import { PRINTER_DOTS } from '../../print/escpos'
 
 const props = defineProps({
   template: { type: Object, default: null },
@@ -179,7 +183,15 @@ const lbpRate = computed(() => {
   return stored > 0 ? stored : Number(state.exchangeRate) || 1
 })
 
-const hasReceiptDiscount = computed(() => Number(props.details?.receiptDiscount) > 0)
+const discountAmount = computed(() => {
+  const sub = Number(props.itemsSubtotal) || 0
+  const total = Number(props.details?.total) || 0
+  return Math.max(0, sub - total)
+})
+
+const totalQty = computed(() =>
+  (props.items || []).reduce((sum, row) => sum + (Number(row.quantity) || 0), 0)
+)
 
 const paperWidthMm = computed(() => Number(props.template?.paperWidthMm) || 80)
 const fontSizePx = computed(() => normalizeFontSize(props.template?.fontSize))
@@ -211,6 +223,136 @@ function footerText(block) {
 function itemName(row) {
   if (activeLang.value === 'ar') return row.itemNameAr || row.itemNameEn || '—'
   return row.itemNameEn || row.itemNameAr || '—'
+}
+
+const receiptBarcodeValue = computed(() => {
+  const raw = props.details?.receiptId
+  return raw != null && String(raw).trim() ? String(raw).trim() : ''
+})
+
+/** Hyphen-free UUID when possible: 32 symbols fit 80mm at one printer dot per bar. */
+function barcodePayload(value) {
+  const compact = String(value).replace(/-/g, '')
+  return /^[0-9a-fA-F]{32}$/.test(compact) ? compact.toLowerCase() : String(value)
+}
+
+function drawReceiptBarcode(el, value) {
+  if (!el || !value) return
+  let tries = 0
+  const paint = () => {
+    const parentWidth = el.parentElement?.clientWidth || 0
+    if (!parentWidth && tries < 6) {
+      tries += 1
+      requestAnimationFrame(paint)
+      return
+    }
+    const payload = barcodePayload(value)
+    try {
+      JsBarcode(el, payload, {
+        format: 'CODE128',
+        width: 1,
+        height: 92,
+        displayValue: false,
+        margin: 14,
+        marginTop: 6,
+        marginBottom: 2,
+        background: '#ffffff',
+        lineColor: '#000000'
+      })
+    } catch {
+      return
+    }
+    const receiptWidth = el.closest('.thermal-receipt')?.offsetWidth || 302
+    const cssWidth = el.width * (receiptWidth / PRINTER_DOTS)
+    const maxCss = Math.max(120, (parentWidth || cssWidth) - 2)
+    el.style.width = `${Math.min(cssWidth, maxCss)}px`
+    el.style.height = 'auto'
+  }
+  requestAnimationFrame(paint)
+}
+
+function showSumRow(block, kind) {
+  const rowProps = block.props || {}
+  if (kind === 'subtotal') return rowProps.showSubtotal !== false
+  return rowProps.showTotalDiscount !== false
+}
+
+function orderedCells(cells) {
+  return isRtl.value ? [...cells].reverse() : cells
+}
+
+function sumCells(block, row) {
+  const currency = primaryCurrency(block)
+  const qtyIsHeader = row === 'subtotal' && showSumRow(block, 'discount')
+  const cells = [
+    {
+      kind: 'num',
+      class: 'sum-box__num',
+      dir: 'ltr',
+      text: row === 'subtotal'
+        ? plain(props.itemsSubtotal, currency)
+        : plain(discountAmount.value, currency)
+    },
+    {
+      kind: 'label',
+      class: 'sum-box__label',
+      text: row === 'subtotal' ? tr('receiptSumTotal') : tr('receiptSumDiscount')
+    },
+    {
+      kind: 'qty',
+      class: 'sum-box__qty',
+      dir: qtyIsHeader ? undefined : 'ltr',
+      text: qtyIsHeader ? tr('qty') : String(totalQty.value)
+    }
+  ]
+  return orderedCells(cells)
+}
+
+function spanCells(block, kind) {
+  const currency = kind === 'grand' ? primaryCurrency(block) : altCurrency(block)
+  const cells = [
+    {
+      kind: 'num',
+      class: 'sum-box__num',
+      dir: 'ltr',
+      colspan: 1,
+      text: plain(props.details?.total, currency)
+    },
+    {
+      kind: 'label',
+      class: 'sum-box__label',
+      colspan: 2,
+      text: kind === 'grand' ? tr('receiptSumGrand') : altCurrencyLabel(block)
+    }
+  ]
+  return orderedCells(cells)
+}
+
+function primaryCurrency(block) {
+  const list = totalCurrencies(block)
+  return list.includes(displayCurrency.value) ? displayCurrency.value : list[0]
+}
+
+function altCurrency(block) {
+  const primary = primaryCurrency(block)
+  return totalCurrencies(block).find((currency) => currency !== primary) ?? null
+}
+
+function altCurrencyLabel(block) {
+  return isDollarCurrency(altCurrency(block)) ? tr('receiptSumInUsd') : tr('receiptSumInLbp')
+}
+
+function plain(amountInReceiptCurrency, currency) {
+  const converted = unitPriceInReceiptCurrency(
+    Number(amountInReceiptCurrency) || 0,
+    receiptCurrency.value,
+    currency,
+    lbpRate.value
+  )
+  const num = Number(converted)
+  if (!Number.isFinite(num)) return '—'
+  if (isDollarCurrency(currency)) return num.toFixed(2)
+  return Math.round(num).toLocaleString('en-US')
 }
 
 function formatDate(value) {
@@ -261,19 +403,6 @@ function totalCurrencies(block) {
   if (p.showTotalLbp !== false) list.push(CurrencyEnum.LBP)
   if (p.showTotalUsd !== false) list.push(CurrencyEnum.DOLLAR)
   return list.length ? list : [displayCurrency.value]
-}
-
-function formatReceiptDiscount(receipt) {
-  const val = Number(receipt?.receiptDiscount) || 0
-  if (!val) return '—'
-  if (receipt.isReceiptDiscountPercent) return `${val}%`
-  return money(val)
-}
-
-function formatPayWish(receipt) {
-  const num = Number(receipt?.payWish) || 0
-  if (!num) return '—'
-  return formatAmount(num, receipt.isPayWishDollar !== false ? CurrencyEnum.DOLLAR : CurrencyEnum.LBP)
 }
 
 /** Unit prices in the receipt currency, derived from the saved line so they always match it. */
@@ -360,19 +489,11 @@ function itemExtras(block, row) {
   word-break: break-word;
 }
 
-.meta-row,
-.totals-row,
-.pay-row {
+.meta-row {
   display: flex;
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 2px;
-}
-
-.totals-row--muted {
-  margin-top: 2px;
-  opacity: 0.75;
-  font-size: 0.92em;
 }
 
 .amt {
@@ -457,22 +578,43 @@ function itemExtras(block, row) {
 }
 
 .block-totals {
-  padding-top: 6px;
-  border-top: 1px dashed #333;
+  padding-top: 4px;
 }
 
-.totals-grand {
-  margin-top: 4px;
+.sum-box {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
 }
 
-.totals-row--grand {
+.sum-box td {
+  border: 1px solid #222;
+  padding: 3px 4px;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.sum-box__num {
+  width: 46%;
   font-weight: 700;
-  font-size: 1.08em;
+  font-variant-numeric: tabular-nums;
 }
 
-.block-payment {
-  border-top: 1px dashed #999;
-  padding-top: 6px;
+.sum-box__qty {
+  width: 18%;
+  font-weight: 700;
+}
+
+.sum-box__grand .sum-box__num,
+.sum-box__alt .sum-box__num {
+  font-size: 1.22em;
+  font-weight: 800;
+}
+
+.sum-box__grand td,
+.sum-box__alt td {
+  padding-top: 5px;
+  padding-bottom: 5px;
 }
 
 .custom-text,
@@ -486,6 +628,30 @@ function itemExtras(block, row) {
 .dashed {
   border-top: 1px dashed #333;
   margin-bottom: 6px;
+}
+
+.block-barcode {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 2px;
+}
+
+.receipt-barcode-canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.receipt-barcode-text {
+  max-width: 100%;
+  margin-top: 1px;
+  font-size: 9px;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  text-align: center;
+  word-break: break-all;
 }
 
 .barcode-placeholder {

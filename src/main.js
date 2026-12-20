@@ -7,6 +7,7 @@ import * as directives from 'vuetify/directives'
 import 'vuetify/styles'
 import '@mdi/font/css/materialdesignicons.css'
 import './styles/fonts.css'
+import './styles/dialog-actions.css'
 
 import App from './App.vue'
 import router from './router'

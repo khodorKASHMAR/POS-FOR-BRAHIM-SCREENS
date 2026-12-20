@@ -18,7 +18,7 @@ function buildItemSearchBody(query) {
 export default {
   /**
    * Paged catalog (items include their image). Optional categoryId + query.
-   * @param {{ categoryId?: string|null, query?: string, page?: number, size?: number }} [params]
+   * @param {{ categoryId?: string|null, query?: string, page?: number, size?: number, inStockOnly?: boolean }} [params]
    */
   getUserItems(params = {}) {
     const page = params.page ?? 0
@@ -28,13 +28,16 @@ export default {
       query.categoryId = params.categoryId
     }
     if (params.query) query.query = params.query
+    if (params.inStockOnly) query.inStockOnly = true
     return PosAxios.get('/item/user-items', {
       params: { ...query, page, size }
     })
   },
 
-  getItemByBarcode(barcode) {
-    return PosAxios.get(`/item/barcode/${encodeURIComponent(barcode)}`)
+  getItemByBarcode(barcode, options = {}) {
+    const params = {}
+    if (options.requireAvailableStock) params.requireAvailableStock = true
+    return PosAxios.get(`/item/barcode/${encodeURIComponent(barcode)}`, { params })
   },
 
   /**
@@ -51,18 +54,27 @@ export default {
     return PosAxios.get(`/item/${itemId}`)
   },
 
-  createItem(payload, imageFile = null) {
+  /**
+   * Create catalog item; pass stockChanges.upserts for opening batches (same transaction as update).
+   */
+  createItem(itemPayload, imageFile = null, stockChanges = null) {
     const formData = new FormData()
-    formData.append('item', new Blob([JSON.stringify(payload)], { type: 'application/json' }))
+    formData.append('item', new Blob([JSON.stringify(itemPayload)], { type: 'application/json' }))
+    if (stockChanges && (stockChanges.upserts?.length || stockChanges.deleteIds?.length)) {
+      formData.append('stockChanges', new Blob([JSON.stringify(stockChanges)], { type: 'application/json' }))
+    }
     if (imageFile) formData.append('image', imageFile)
     return PosAxios.post('/item', formData, {
       headers: { 'Content-Type': 'multipart/form-data' }
     })
   },
 
-  updateItem(itemId, payload, imageFile = null) {
+  updateItem(itemId, payload, imageFile = null, stockChanges = null) {
     const formData = new FormData()
     formData.append('item', new Blob([JSON.stringify(payload)], { type: 'application/json' }))
+    if (stockChanges && (stockChanges.upserts?.length || stockChanges.deleteIds?.length)) {
+      formData.append('stockChanges', new Blob([JSON.stringify(stockChanges)], { type: 'application/json' }))
+    }
     if (imageFile) formData.append('image', imageFile)
     return PosAxios.put(`/item/${itemId}`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' }

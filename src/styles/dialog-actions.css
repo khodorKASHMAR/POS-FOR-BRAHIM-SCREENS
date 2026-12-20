@@ -1,0 +1,33 @@
+/* Shared dismiss / cancel: neutral at rest; danger shows only as a border ring on hover */
+:root {
+  --pos-danger: #c42f2f;
+  --pos-danger-bright: #f07171;
+  --pos-danger-grad: linear-gradient(135deg, #c42f2f, #f07171);
+  --pos-danger-tint: #fde9e9;
+  --pos-danger-ring: #f5c8c8;
+}
+
+.ied-tray__close:hover,
+.ied-close:hover,
+.ied-btn--ghost:hover,
+.ld-btn--ghost:not(:disabled):hover,
+.confirm-dialog__btn--cancel:not(:disabled):hover,
+.user-dialog-btn--cancel:hover,
+.user-dialog-close:hover,
+.dialog-cancel-btn:hover,
+.receipt-dialog-close:hover,
+.pay-dialog-close-btn:hover,
+.cropper-cancel-btn:hover,
+.delete-draft-btn--cancel:hover:not(:disabled),
+.stock-modal__foot .stock-btn--soft:hover,
+.btn-ghost:hover:not(:disabled),
+.image-preview-close:hover,
+.hbl__close:hover {
+  color: var(--pos-danger) !important;
+  background: var(--pos-danger-tint) !important;
+  background-image:
+    linear-gradient(var(--pos-danger-tint), var(--pos-danger-tint)) padding-box,
+    var(--pos-danger-grad) border-box !important;
+  border: 1.5px solid transparent !important;
+  box-shadow: none !important;
+}

@@ -9,7 +9,8 @@
         <vue-cropper
           ref="cropperRef"
           :src="imageSrc"
-          :aspect-ratio="aspectRatio"
+          :aspect-ratio="NaN"
+          :initial-aspect-ratio="aspectRatio"
           :view-mode="1"
           :drag-mode="'move'"
           :auto-crop-area="0.8"
@@ -163,9 +164,16 @@ export default {
       const cropper = getCropper()
       if (!cropper) return
 
+      // The crop box is free-form (edge handles resize one side only), so keep the
+      // selected proportions; the longer side is scaled to outputWidth.
+      const box = cropper.getData(true)
+      const ratio = box.width > 0 && box.height > 0 ? box.width / box.height : props.aspectRatio
+      const width = ratio >= 1 ? props.outputWidth : Math.round(props.outputWidth * ratio)
+      const height = ratio >= 1 ? Math.round(props.outputWidth / ratio) : props.outputWidth
+
       const canvas = cropper.getCroppedCanvas({
-        width: props.outputWidth,
-        height: Math.round(props.outputWidth / props.aspectRatio),
+        width,
+        height,
         imageSmoothingEnabled: true,
         imageSmoothingQuality: 'high'
       })

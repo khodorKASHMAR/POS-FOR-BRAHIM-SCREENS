@@ -60,6 +60,7 @@
 
 <script setup>
 import { computed, getCurrentInstance, ref, watch } from 'vue'
+import { translateApiError } from '../utils/apiError'
 import UserService from '../services/UserService.js'
 import { MENUS } from '../constants/menus'
 
@@ -125,7 +126,7 @@ async function load() {
     }))
     selected.value = [...(assignedRes?.data?.data ?? [])]
   } catch (err) {
-    $notification?.(err?.response?.data?.message || $t('errorLoadingMenus'), 'error')
+    $notification?.(translateApiError(err, $t, 'errorLoadingMenus'), 'error')
   } finally {
     loading.value = false
   }
@@ -141,7 +142,7 @@ async function save() {
     emit('saved', { userId: props.user.id, menuCodes: codes })
     close()
   } catch (err) {
-    $notification?.(err?.response?.data?.message || $t('errorSavingMenus'), 'error')
+    $notification?.(translateApiError(err, $t, 'errorSavingMenus'), 'error')
   } finally {
     saving.value = false
   }

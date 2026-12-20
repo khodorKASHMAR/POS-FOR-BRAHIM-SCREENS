@@ -47,6 +47,8 @@
         v-for="item in orderedCart"
         :key="item.id"
         class="order-item-card"
+        :class="{ 'order-item-card--cost': userStore.isAdmin }"
+        @click="openCostDialog(item)"
       >
         <div class="order-item-image">
           <v-img
@@ -57,7 +59,7 @@
             class="item-thumbnail"
           />
           <div v-else class="item-thumbnail-placeholder">
-            <v-icon size="22">mdi-package-variant</v-icon>
+            <v-icon size="18">mdi-package-variant</v-icon>
           </div>
         </div>
 
@@ -70,7 +72,7 @@
               <div class="order-item-price">{{ formatPrice(item.unit) }}</div>
             </div>
 
-            <div class="order-item-quantity">
+            <div class="order-item-quantity" @click.stop>
               <div class="quantity-controls">
                 <v-btn
                   icon
@@ -79,7 +81,7 @@
                   @click="decreaseQuantity(item)"
                   class="quantity-btn"
                 >
-                  <v-icon size="18">mdi-minus</v-icon>
+                  <v-icon size="16">mdi-minus</v-icon>
                 </v-btn>
                 <input
                   type="text"
@@ -98,47 +100,36 @@
                   @click="increaseQuantity(item)"
                   class="quantity-btn"
                 >
-                  <v-icon size="18">mdi-plus</v-icon>
+                  <v-icon size="16">mdi-plus</v-icon>
                 </v-btn>
               </div>
             </div>
           </div>
 
-          <div class="order-item-discount-line">
-            <div class="order-item-discount-row">
-              <span class="discount-label">{{ $t('discount') }}</span>
-              <v-btn
-                variant="text"
-                size="x-small"
-                class="discount-toggle-btn"
-                @click="toggleDiscountType(item)"
-              >
-                {{ item.discountType === 'amount' ? getCurrencySymbol() : '%' }}
-              </v-btn>
-            </div>
-            <div class="order-item-quantity">
-              <div class="discount-controls">
-                <input
-                  type="text"
-                  inputmode="decimal"
-                  class="discount-input"
-                  dir="ltr"
-                  :value="getDiscountValue(item)"
-                  @input="updateDiscount(item, $event)"
-                  @blur="validateDiscount(item)"
-                  :min="0"
-                  :max="getDiscountMax(item)"
-                  :placeholder="item.discountType === 'amount' ? '0' : '0'"
-                />
-              </div>
-            </div>
-          </div>
-
-          <div class="order-item-subtotal-row">
-            <span class="subtotal-label">{{ $t('subtotal') }}</span>
-            <div class="subtotal-value-container">
-              <span class="subtotal-value">{{ formatPrice(item.total) }}</span>
-            </div>
+          <div class="order-item-discount-line" @click.stop>
+            <span class="discount-label">{{ $t('discount') }}</span>
+            <v-btn
+              variant="text"
+              size="x-small"
+              class="discount-toggle-btn"
+              @click.stop="toggleDiscountType(item)"
+            >
+              {{ item.discountType === 'amount' ? getCurrencySymbol() : '%' }}
+            </v-btn>
+            <input
+              type="text"
+              inputmode="decimal"
+              class="discount-input"
+              dir="ltr"
+              :value="getDiscountValue(item)"
+              @input="updateDiscount(item, $event)"
+              @blur="validateDiscount(item)"
+              :min="0"
+              :max="getDiscountMax(item)"
+              placeholder="0"
+            />
+            <span class="oil-line-gap" aria-hidden="true"></span>
+            <span class="subtotal-value">{{ formatPrice(item.total) }}</span>
           </div>
         </div>
       </article>
@@ -165,14 +156,21 @@
       @save="handleSaveFromDialog"
       @open-drawer="handleOpenDrawer"
     />
+    <OrderItemCostDialog
+      v-model="showCostDialog"
+      :item="costItem"
+    />
   </div>
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, inject, reactive, ref, watch } from 'vue'
 import { useState } from '../store/state'
 import { translations } from '../i18n/translations'
 import PayReceiptDialog from './PayReceiptDialog.vue'
+import { openCashDrawer, printerErrorKey } from '../print/thermalPrinter'
+import OrderItemCostDialog from './OrderItemCostDialog.vue'
+import { useUserStore } from '../store/user'
 import { useHardwareBarcode } from '../composables/useHardwareBarcode'
 import { useBarcodeCart } from '../composables/useBarcodeCart'
 import { CurrencyEnum } from '../constants/enums'
@@ -200,7 +198,12 @@ const receipt = reactive({
 })
 
 const showPayDialog = ref(false)
+const showCostDialog = ref(false)
+const costItem = ref(null)
+const userStore = useUserStore()
 const draftReceiptId = ref(null)
+/** Units already reserved on stock by the loaded draft, keyed by item id. */
+const draftReservedByItemId = reactive({})
 /** Catalog rows (name, price, image) for items currently in the cart, keyed by item id. */
 const cartCatalog = reactive({})
 
@@ -208,6 +211,27 @@ const emit = defineEmits(['place-order', 'save-draft'])
 
 const state = useState()
 const $t = (key) => translations[state.lang]?.[key] || key
+const $notification = inject('$notification')
+
+function catalogAvailableStock(itemId) {
+  const raw = getCatalogItem(itemId)?.availableStock
+  if (raw == null || raw === '') return null
+  const stock = Number(raw)
+  if (!Number.isFinite(stock)) return null
+  const reserved = Number(draftReservedByItemId[String(itemId)]) || 0
+  return stock + reserved
+}
+
+function notifyInsufficientStock() {
+  if (typeof $notification === 'function') {
+    $notification($t('insufficientStock'), 'error', 2800)
+  }
+}
+
+function canSellQuantity(itemId, quantity) {
+  const stock = catalogAvailableStock(itemId)
+  return stock == null || quantity <= stock
+}
 
 function syncCurrencyFromUi(currency) {
   const newEnum = uiCurrencyToEnum(currency)
@@ -253,6 +277,16 @@ state.exchangeRate
 
 function getCatalogItem(itemId) {
   return cartCatalog[String(itemId)] || null
+}
+
+function syncCatalogStock(items) {
+  if (!Array.isArray(items)) return
+  items.forEach((item) => {
+    if (item?.id == null || item.availableStock == null) return
+    const key = String(item.id)
+    if (!cartCatalog[key]) return
+    cartCatalog[key] = { ...cartCatalog[key], availableStock: item.availableStock }
+  })
 }
 
 function getUnitPrice(itemId) {
@@ -315,11 +349,16 @@ function recalcReceiptTotal() {
  * @param {Object} item - Catalog item with id, sellingPrice, sellingCurrency, nameAr, nameEn, etc.
  */
 function addItemToCart(item) {
-  if (!item || item.id == null) return
+  if (!item || item.id == null) return false
   cartCatalog[String(item.id)] = item
   const existing = receipt.receiptItems.find(ri => ri.itemId === item.id)
+  const nextQty = existing ? (existing.quantity || 1) + 1 : 1
+  if (!canSellQuantity(item.id, nextQty)) {
+    notifyInsufficientStock()
+    return false
+  }
   if (existing) {
-    existing.quantity = (existing.quantity || 1) + 1
+    existing.quantity = nextQty
     recalcReceiptItemSubTotal(existing)
     moveReceiptItemToFront(existing)
   } else {
@@ -337,10 +376,16 @@ function addItemToCart(item) {
     }
   }
   recalcReceiptTotal()
+  return true
+}
+
+function clearDraftReserved() {
+  Object.keys(draftReservedByItemId).forEach((key) => delete draftReservedByItemId[key])
 }
 
 function clearReceipt() {
   draftReceiptId.value = null
+  clearDraftReserved()
   receipt.total = 0
   receipt.isReceiptDiscountPercent = true
   receipt.receiptDiscount = 0
@@ -366,7 +411,8 @@ const getItemName = (item) => {
 const { ingestBarcode } = useBarcodeCart({
   addItem: addItemToCart,
   getItemName,
-  $t
+  $t,
+  requireAvailableStock: () => !draftReceiptId.value
 })
 
 function onBarcodeDecoded(code) {
@@ -374,7 +420,7 @@ function onBarcodeDecoded(code) {
 }
 
 useHardwareBarcode(onBarcodeDecoded, {
-  enabled: computed(() => !showPayDialog.value)
+  enabled: computed(() => !showPayDialog.value && !showCostDialog.value)
 })
 
 // Display list: merge receiptItems with cached catalog item
@@ -418,7 +464,24 @@ const totalDiscount = computed(() => {
 })
 
 
-defineExpose({ addItemToCart, clearReceipt, loadDraft, receipt, draftReceiptId })
+const cartQuantityByItemId = computed(() => {
+  const quantities = {}
+  receipt.receiptItems.forEach((ri) => {
+    quantities[String(ri.itemId)] = Number(ri.quantity) || 0
+  })
+  return quantities
+})
+
+defineExpose({
+  addItemToCart,
+  clearReceipt,
+  loadDraft,
+  syncCatalogStock,
+  receipt,
+  draftReceiptId,
+  cartQuantityByItemId,
+  draftReservedByItemId
+})
 
 const getCurrencySymbol = () => {
   if (isDollarCurrency(receipt.currency)) {
@@ -459,7 +522,13 @@ function getReceiptItem(itemId) {
 const increaseQuantity = (item) => {
   const ri = getReceiptItem(item.id)
   if (!ri) return
-  ri.quantity = (ri.quantity || 1) + 1
+  const currentQty = Number(ri.quantity) || 1
+  const nextQty = currentQty + 1
+  if (!canSellQuantity(item.id, nextQty)) {
+    notifyInsufficientStock()
+    return
+  }
+  ri.quantity = nextQty
   recalcReceiptItemSubTotal(ri)
   recalcReceiptTotal()
 }
@@ -467,8 +536,9 @@ const increaseQuantity = (item) => {
 const decreaseQuantity = (item) => {
   const ri = getReceiptItem(item.id)
   if (!ri) return
-  if (ri.quantity > 1) {
-    ri.quantity -= 1
+  const currentQty = Number(ri.quantity) || 1
+  if (currentQty > 1) {
+    ri.quantity = currentQty - 1
     recalcReceiptItemSubTotal(ri)
     recalcReceiptTotal()
   } else {
@@ -482,6 +552,11 @@ const updateQuantity = (item, event) => {
   if (value > 0) {
     const ri = getReceiptItem(item.id)
     if (ri) {
+      if (!canSellQuantity(item.id, value)) {
+        notifyInsufficientStock()
+        event.target.value = ri.quantity
+        return
+      }
       ri.quantity = value
       recalcReceiptItemSubTotal(ri)
       recalcReceiptTotal()
@@ -553,6 +628,32 @@ const validateDiscount = (item) => {
   recalcReceiptTotal()
 }
 
+function chargedUnitPrice(item) {
+  const unit = Number(item?.unit) || 0
+  if (item?.discountType === 'amount') {
+    return Math.max(0, unit - (Number(item.discountAmount) || 0))
+  }
+  const percent = Number(item?.discountPercent) || 0
+  return Math.max(0, unit * (1 - percent / 100))
+}
+
+function openCostDialog(item) {
+  if (!userStore.isAdmin || item?.id == null) return
+  const unit = Number(item.unit) || 0
+  const charged = chargedUnitPrice(item)
+  costItem.value = {
+    id: item.id,
+    nameAr: item.nameAr || '',
+    nameEn: item.nameEn || '',
+    quantity: item.qty || 1,
+    unitPrice: charged,
+    listPrice: unit,
+    currency: receipt.currency,
+    discounted: Math.abs(charged - unit) > 0.0001
+  }
+  showCostDialog.value = true
+}
+
 const openPayDialog = () => {
   if (orderedCart.value.length === 0) return
   showPayDialog.value = true
@@ -563,9 +664,13 @@ const handleSaveFromDialog = () => {
   handlePlaceOrder()
 }
 
-/** Placeholder for future drawer implementation */
-const handleOpenDrawer = () => {
-  // TODO: open cash drawer
+const handleOpenDrawer = async () => {
+  try {
+    await openCashDrawer()
+  } catch (e) {
+    console.error(e)
+    $notification?.($t(printerErrorKey(e, 'drawer')), 'error', 4000)
+  }
 }
 
 const handlePlaceOrder = () => {
@@ -614,13 +719,21 @@ function loadDraft({ id, details, items }) {
     items.forEach((row) => {
       if (row.item?.id != null) cartCatalog[String(row.item.id)] = row.item
     })
-    receipt.receiptItems = items.map((row) => ({
-      itemId: row.item?.id ?? row.itemId,
-      quantity: row.quantity,
-      itemDiscount: Number(row.itemDiscount) || 0,
-      isDiscountPercent: row.isDiscountPercent !== false,
-      subTotal: Number(row.subTotal) || 0
-    }))
+    receipt.receiptItems = items.map((row) => {
+      const itemId = row.item?.id ?? row.itemId
+      const reserved = Number(row.reservedQuantity)
+      if (itemId != null && Number.isFinite(reserved) && reserved > 0) {
+        const key = String(itemId)
+        draftReservedByItemId[key] = (Number(draftReservedByItemId[key]) || 0) + reserved
+      }
+      return {
+        itemId,
+        quantity: Math.max(1, Number(row.quantity) || 1),
+        itemDiscount: Number(row.itemDiscount) || 0,
+        isDiscountPercent: row.isDiscountPercent !== false,
+        subTotal: Number(row.subTotal) || 0
+      }
+    })
     receipt.receiptItems.forEach(recalcReceiptItemSubTotal)
     recalcReceiptTotal()
   }
@@ -760,13 +873,14 @@ function loadDraft({ id, details, items }) {
   display: flex;
   flex-direction: row;
   align-items: stretch;
-  gap: 0.75rem;
+  gap: 0.55rem;
   background: var(--oil-surface);
   border: 1px solid rgba(25, 119, 131, 0.1);
   border-left: 3px solid var(--oil-teal);
-  border-radius: 16px;
-  padding: 0.7rem 0.75rem;
-  margin-bottom: 0.6rem;
+  border-radius: 14px;
+  padding: 0.55rem 0.6rem;
+  min-height: 5.75rem;
+  margin-bottom: 0.45rem;
   box-shadow: 0 6px 16px rgba(22, 54, 58, 0.05);
   position: relative;
   overflow: hidden;
@@ -786,58 +900,38 @@ function loadDraft({ id, details, items }) {
   flex-direction: column;
   flex: 1;
   min-width: 0;
-  gap: 0.5rem;
+  gap: 0.4rem;
+  justify-content: center;
 }
 
 .order-item-main-row {
   display: flex;
   flex-direction: row;
-  align-items: flex-start;
-  gap: 0.65rem;
-}
-
-.order-item-subtotal-row {
-  display: flex;
   align-items: center;
-  width: 100%;
-  padding-top: 0.5rem;
-  border-top: 1px dashed var(--oil-line);
+  gap: 0.45rem;
 }
 
-.subtotal-label {
-  flex: 1;
-  text-align: left;
-  font-size: 0.72rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--oil-muted);
-  font-weight: 600;
-}
-
-.subtotal-value-container {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  margin: 0;
+.oil-line-gap {
+  flex: 1 1 auto;
+  min-width: 0.35rem;
 }
 
 .subtotal-value {
   color: var(--oil-teal);
-  font-size: 0.9rem;
+  font-size: 0.78rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  margin-right: 1.2rem;
-  padding: 0.15rem 0.55rem;
+  padding: 0.08rem 0.45rem;
   border-radius: 999px;
   background: rgba(25, 119, 131, 0.08);
+  white-space: nowrap;
 }
 
 .order-item-image {
-  /* Match HomeItemCard / cropper: landscape 3:2 rectangle */
-  width: auto;
-  height: 6.5rem;
-  aspect-ratio: 3 / 2;
-  border-radius: 12px;
+  width: 3.6rem;
+  height: 3.6rem;
+  align-self: center;
+  border-radius: 8px;
   overflow: hidden;
   flex-shrink: 0;
   background: #e8f2f3;
@@ -868,15 +962,17 @@ function loadDraft({ id, details, items }) {
 .order-item-header {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.15rem;
+  gap: 0.35rem;
+  margin-bottom: 0;
 }
 
 .order-item-name {
+  flex: 1;
+  min-width: 0;
   font-weight: 700;
   font-size: 0.9rem;
   color: var(--oil-ink);
-  line-height: 1.25;
+  line-height: 1.2;
   text-align: left;
   display: -webkit-box;
   line-clamp: 2;
@@ -885,23 +981,31 @@ function loadDraft({ id, details, items }) {
   overflow: hidden;
 }
 
+.order-item-card--cost {
+  cursor: pointer;
+}
+
+.order-item-card--cost input {
+  cursor: text;
+}
+
 .order-item-price {
   font-size: 0.8rem;
   color: var(--oil-muted);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-align: left;
-  margin-left: 0;
-  margin-bottom: 0.35rem;
+  margin: 0;
+  line-height: 1.2;
 }
 
 .order-item-quantity {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0;
   flex-shrink: 0;
-  width: 7.4rem;
+  width: 6.6rem;
 }
 
 .quantity-controls {
@@ -927,37 +1031,34 @@ function loadDraft({ id, details, items }) {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 0.65rem;
-}
-
-.order-item-discount-row {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  flex: 1;
+  align-self: stretch;
+  width: 100%;
+  gap: 0.35rem;
   min-width: 0;
 }
 
 .discount-label {
-  flex: 1;
+  flex: 0 1 auto;
+  min-width: 0;
   text-align: left;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   color: var(--oil-muted);
-  font-weight: 500;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .discount-toggle-btn {
   width: auto !important;
   min-width: 2.6rem !important;
-  height: 1.55rem !important;
+  height: 1.5rem !important;
   background-color: #eef6f7 !important;
   border: 1px solid var(--oil-line) !important;
   border-radius: 999px !important;
   color: var(--oil-teal) !important;
   font-size: 0.7rem !important;
   font-weight: 700 !important;
-  padding: 0 0.45rem !important;
-  margin-right: 0.5rem;
+  padding: 0 0.4rem !important;
+  margin: 0;
   letter-spacing: 0.02em;
 }
 
@@ -967,8 +1068,9 @@ function loadDraft({ id, details, items }) {
 }
 
 .discount-input {
-  width: 100%;
-  height: 1.85rem;
+  width: 4.4rem;
+  flex: 0 0 4.4rem;
+  height: 1.5rem;
   box-sizing: border-box;
   text-align: center;
   text-align-last: center;
@@ -1001,9 +1103,9 @@ function loadDraft({ id, details, items }) {
 }
 
 .quantity-btn {
-  min-width: 1.7rem !important;
-  width: 1.7rem !important;
-  height: 1.7rem !important;
+  min-width: 1.5rem !important;
+  width: 1.5rem !important;
+  height: 1.5rem !important;
   margin: 0 !important;
   background-color: #ffffff !important;
   border: 1px solid transparent;
@@ -1023,15 +1125,15 @@ function loadDraft({ id, details, items }) {
 
 .quantity-value {
   flex: 1;
-  min-width: 1.8rem;
-  width: 2rem;
-  height: 1.7rem;
+  min-width: 1.5rem;
+  width: 1.7rem;
+  height: 1.5rem;
   box-sizing: border-box;
   text-align: center;
   text-align-last: center;
   direction: ltr;
   font-weight: 700;
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   line-height: normal;
   color: var(--oil-ink);
   border: none;
@@ -1184,7 +1286,7 @@ function loadDraft({ id, details, items }) {
 
 [dir="rtl"] .order-item-card {
   flex-direction: row-reverse;
-  padding: 0.7rem 0.75rem;
+  padding: 0.55rem 0.6rem;
   border-left: 1px solid rgba(25, 119, 131, 0.1);
   border-right: 3px solid var(--oil-teal);
 }
@@ -1234,25 +1336,7 @@ function loadDraft({ id, details, items }) {
 }
 
 [dir="rtl"] .discount-toggle-btn {
-  margin-right: 0;
-  margin-left: 0.5rem;
-}
-
-[dir="rtl"] .order-item-subtotal-row {
-  flex-direction: row-reverse;
-}
-
-[dir="rtl"] .subtotal-label {
-  text-align: right;
-}
-
-[dir="rtl"] .subtotal-value-container {
-  justify-content: flex-start;
-}
-
-[dir="rtl"] .subtotal-value {
-  margin-right: 0;
-  margin-left: 1.2rem;
+  margin: 0;
 }
 
 [dir="rtl"] .summary-row {
@@ -1267,5 +1351,72 @@ function loadDraft({ id, details, items }) {
 [dir="rtl"] .summary-value {
   margin-right: 0;
   margin-left: 0.35rem;
+}
+
+/* Monitors (same breakpoint as the 6-column item grid) get a taller line than the laptop size above. */
+@media (min-width: 1700px) {
+  .order-item-card,
+  [dir="rtl"] .order-item-card {
+    gap: 0.85rem;
+    padding: 0.7rem 0.85rem;
+    margin-bottom: 0.6rem;
+    min-height: 8.5rem;
+  }
+
+  .order-item-content {
+    gap: 0.55rem;
+    justify-content: center;
+  }
+
+  .order-item-image {
+    width: 6.25rem;
+    height: auto;
+    min-height: 6.5rem;
+    align-self: stretch;
+    border-radius: 12px;
+  }
+
+  .order-item-name {
+    font-size: 1.02rem;
+  }
+
+  .order-item-price {
+    font-size: 0.9rem;
+  }
+
+  .discount-label {
+    font-size: 0.82rem;
+  }
+
+  .subtotal-value {
+    font-size: 0.95rem;
+    padding: 0.18rem 0.6rem;
+  }
+
+  .discount-input {
+    width: 5.2rem;
+    flex-basis: 5.2rem;
+    height: 2rem;
+  }
+
+  .discount-toggle-btn {
+    height: 2rem !important;
+    min-width: 2.8rem !important;
+  }
+
+  .quantity-btn {
+    min-width: 1.85rem !important;
+    width: 1.85rem !important;
+    height: 1.85rem !important;
+  }
+
+  .quantity-value {
+    height: 1.85rem;
+    font-size: 0.95rem;
+  }
+
+  .order-item-quantity {
+    width: 8rem;
+  }
 }
 </style>

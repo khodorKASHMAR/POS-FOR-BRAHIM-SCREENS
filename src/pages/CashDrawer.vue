@@ -180,6 +180,7 @@
 
 <script setup>
 import { computed, getCurrentInstance, onMounted, ref } from 'vue'
+import { translateApiError } from '../utils/apiError'
 import TopBar from '../components/TopBar.vue'
 import CashDrawerService from '../services/CashDrawerService'
 import { useState } from '../store/state'
@@ -312,7 +313,7 @@ async function loadDrawer() {
     applyPayload(response?.data?.data)
   } catch (error) {
     applyLastUpdated('')
-    $notification(error?.response?.data?.message || $t('cashDrawerLoadFailed'), 'error')
+    $notification(translateApiError(error, $t, 'cashDrawerLoadFailed'), 'error')
   } finally {
     loading.value = false
   }
@@ -346,7 +347,7 @@ async function handleSave() {
     editing.value = false
     $notification($t('cashDrawerUpdated'), 'success')
   } catch (error) {
-    $notification(error?.response?.data?.message || $t('cashDrawerUpdateFailed'), 'error')
+    $notification(translateApiError(error, $t, 'cashDrawerUpdateFailed'), 'error')
   } finally {
     saving.value = false
   }

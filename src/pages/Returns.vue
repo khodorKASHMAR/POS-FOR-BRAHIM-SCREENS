@@ -31,43 +31,87 @@
       <div class="desk-grid">
         <!-- Workspace -->
         <section class="desk-col workspace">
-          <div ref="searchWrap" class="scan-bar">
-            <div class="scan-bar__field">
-              <v-icon class="scan-bar__lead" size="22">mdi-magnify</v-icon>
-              <PosAutocomplete
-                :key="searchKey"
-                v-model="selectedItem"
-                :placeholder="$t('returnSearchItem')"
-                :items="itemOptions"
-                :item-title="itemName"
-                item-value="id"
-                return-object
-                :loading="itemLoading"
-                :no-data-text="$t('noAutocompleteResults')"
+          <div class="scan-dock">
+            <div class="scan-mode" role="tablist" :aria-label="$t('returnScanMode')">
+              <button
+                type="button"
+                class="scan-mode__btn"
+                :class="{ 'scan-mode__btn--on': scanMode === 'receipt' }"
+                :aria-selected="scanMode === 'receipt'"
                 :disabled="saving"
-                class="scan-bar__ac"
-                @update:search="onItemSearch"
+                @click="setScanMode('receipt')"
               >
-                <template #item="{ item }">
-                  <span class="option">
-                    <span class="thumb thumb--sm">
-                      <img v-if="imageSrc(item)" :src="imageSrc(item)" alt="" />
-                      <span v-else>{{ initials(item) }}</span>
-                    </span>
-                    <span class="option__text">
-                      <strong>{{ itemName(item) }}</strong>
-                      <small v-if="item.barcode" dir="ltr">{{ item.barcode }}</small>
-                    </span>
-                  </span>
-                </template>
-              </PosAutocomplete>
-              <kbd class="kbd scan-bar__kbd">F2</kbd>
+                <v-icon size="15">mdi-receipt-text-outline</v-icon>
+                {{ $t('returnModeReceipt') }}
+              </button>
+              <button
+                type="button"
+                class="scan-mode__btn"
+                :class="{ 'scan-mode__btn--on': scanMode === 'item' }"
+                :aria-selected="scanMode === 'item'"
+                :disabled="saving"
+                @click="setScanMode('item')"
+              >
+                <v-icon size="15">mdi-barcode</v-icon>
+                {{ $t('returnModeItem') }}
+              </button>
             </div>
-            <button type="button" class="scan-bar__btn" :disabled="saving" @click="scanDialog = true">
-              <v-icon size="22">mdi-barcode-scan</v-icon>
-              <span>{{ $t('scanBarcode') }}</span>
-            </button>
+            <div class="scan-bar">
+              <div class="scan-bar__field">
+                <v-icon class="scan-bar__lead" size="18">
+                  {{ scanMode === 'receipt' ? 'mdi-receipt-text-outline' : 'mdi-magnify' }}
+                </v-icon>
+                <input
+                  v-if="scanMode === 'receipt'"
+                  v-model="receiptCodeInput"
+                  type="text"
+                  class="scan-bar__input"
+                  :placeholder="$t('returnScanReceipt')"
+                  :disabled="saving || receiptLoading"
+                  dir="ltr"
+                  @keydown.enter.prevent="loadReceiptByCode(receiptCodeInput)"
+                />
+                <PosAutocomplete
+                  v-else
+                  :key="itemSearchKey"
+                  v-model="selectedCatalogItem"
+                  :placeholder="$t('returnSearchItem')"
+                  :items="itemOptions"
+                  :item-title="itemName"
+                  item-value="id"
+                  return-object
+                  :loading="itemLoading"
+                  :loading-more="itemLoadingMore"
+                  :has-more="itemHasMore"
+                  :no-data-text="$t('noAutocompleteResults')"
+                  :disabled="saving"
+                  :lock-on-select="false"
+                  clear-on-select
+                  class="scan-bar__ac"
+                  @update:search="onItemSearch"
+                  @load-more="loadMoreItems"
+                />
+              </div>
+              <button
+                v-if="scanMode === 'receipt'"
+                type="button"
+                class="scan-bar__btn"
+                :disabled="saving || receiptLoading || !receiptCodeInput.trim()"
+                @click="loadReceiptByCode(receiptCodeInput)"
+              >
+                <v-progress-circular v-if="receiptLoading" indeterminate size="16" width="2" />
+                <v-icon v-else size="18">mdi-magnify</v-icon>
+                <span>{{ $t('returnLoadReceipt') }}</span>
+              </button>
+              <button type="button" class="scan-bar__btn scan-bar__btn--quiet" :disabled="saving" @click="scanDialog = true">
+                <v-icon size="18">mdi-barcode-scan</v-icon>
+                <span>{{ $t('returnScanButton') }}</span>
+              </button>
+            </div>
           </div>
+          <p v-if="loadedReceiptId" class="receipt-loaded-hint" dir="ltr">
+            {{ $t('returnReceiptLoaded') }} · {{ loadedReceiptId }}
+          </p>
 
           <div class="workspace__head">
             <h2 class="section-title">
@@ -91,8 +135,8 @@
                 </span>
                 <span class="empty-stage__laser" />
               </div>
-              <strong>{{ $t('returnScanOrSearch') }}</strong>
-              <span>{{ $t('returnScanHint') }}</span>
+              <strong>{{ scanMode === 'receipt' ? $t('returnScanOrSearch') : $t('returnScanItemStart') }}</strong>
+              <span>{{ scanMode === 'receipt' ? $t('returnScanReceiptHint') : $t('returnScanHint') }}</span>
             </div>
 
             <transition-group v-else name="tile" tag="div" class="tiles">
@@ -141,7 +185,7 @@
                       <button
                         type="button"
                         class="stepper__btn"
-                        :disabled="saving"
+                        :disabled="saving || (line.maxQuantity != null && line.quantity >= line.maxQuantity)"
                         aria-label="+"
                         @click="changeQuantity(line, 1)"
                       >
@@ -242,7 +286,9 @@
             <div class="slip__rule" />
 
             <ul class="slip__lines">
-              <li v-if="!lines.length" class="slip__placeholder">— {{ $t('returnNoItems') }} —</li>
+              <li v-if="!lines.length" class="slip__placeholder">
+                — {{ scanMode === 'receipt' ? $t('returnScanOrSearch') : $t('returnNoItems') }} —
+              </li>
               <li v-for="line in lines" :key="`slip-${line.key}`" class="slip__line">
                 <span class="slip__line-name">{{ itemName(line) }}</span>
                 <span class="slip__line-qty" dir="ltr">×{{ isValidQuantity(line.quantity) ? line.quantity : 0 }}</span>
@@ -420,15 +466,16 @@
 
 <script setup>
 import { computed, getCurrentInstance, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { translateApiError } from '../utils/apiError'
 import TopBar from '../components/TopBar.vue'
-import PosAutocomplete from '../components/PosAutocomplete.vue'
 import PosDateInput from '../components/PosDateInput.vue'
+import PosAutocomplete from '../components/PosAutocomplete.vue'
 import HardwareBarcodeListenDialog from '../components/HardwareBarcodeListenDialog.vue'
-import ItemService from '../services/ItemService'
+import ReceiptService from '../services/ReceiptService'
 import ReturnedObjectService from '../services/ReturnedObjectService'
+import ItemService from '../services/ItemService'
 import { useState } from '../store/state'
 import { useHardwareBarcode } from '../composables/useHardwareBarcode'
-import { useBarcodeCart } from '../composables/useBarcodeCart'
 import { CurrencyEnum } from '../constants/enums'
 import {
   isDollarCurrency,
@@ -472,18 +519,27 @@ const lines = ref([])
 const customerName = ref('')
 const saving = ref(false)
 const scanDialog = ref(false)
-const searchWrap = ref(null)
 const flashKey = ref(null)
 const savedFlash = ref(null)
 let lineSeq = 0
 let flashTimer = null
 let savedTimer = null
 
-const selectedItem = ref(null)
-const searchKey = ref(0)
+const scanMode = ref('receipt')
+const receiptCodeInput = ref('')
+const loadedReceiptId = ref(null)
+const receiptLoading = ref(false)
+
+const selectedCatalogItem = ref(null)
 const itemOptions = ref([])
 const itemLoading = ref(false)
+const itemLoadingMore = ref(false)
+const itemHasMore = ref(false)
+const itemSearchKey = ref(0)
+const itemSearchPage = ref(0)
+const itemSearchQuery = ref('')
 let itemSearchTimer = null
+const ITEM_PAGE_SIZE = 15
 
 const unitCount = computed(() =>
   lines.value.reduce((sum, line) => sum + (isValidQuantity(line.quantity) ? Number(line.quantity) : 0), 0)
@@ -500,11 +556,13 @@ const canSave = computed(
   () =>
     !saving.value &&
     lines.value.length > 0 &&
+    (scanMode.value === 'item' || !!loadedReceiptId.value) &&
     lines.value.every((line) => isValidPrice(line.price) && isValidQuantity(line.quantity))
 )
 
 function itemName(item) {
   if (!item) return ''
+  if (item.itemName) return item.itemName
   return state.lang === 'ar' ? item.nameAr || item.nameEn || '' : item.nameEn || item.nameAr || ''
 }
 
@@ -539,7 +597,7 @@ function lineTotal(line) {
 }
 
 function systemPrice(line) {
-  return unitPriceInReceiptCurrency(line.sellingPrice, line.sellingCurrency, currency.value, state.exchangeRate)
+  return Number(line.unitPrice) || 0
 }
 
 function isPriceEdited(line) {
@@ -558,42 +616,22 @@ function flash(key) {
   }, 900)
 }
 
-function addLine(item) {
-  if (!item || item.id == null) return
-  const existing = lines.value.find((line) => line.itemId === item.id)
-  if (existing) {
-    existing.quantity = (isValidQuantity(existing.quantity) ? Number(existing.quantity) : 0) + 1
-    lines.value = [existing, ...lines.value.filter((line) => line !== existing)]
-    flash(existing.key)
-    return
-  }
-  const line = {
-    key: ++lineSeq,
-    itemId: item.id,
-    nameAr: item.nameAr,
-    nameEn: item.nameEn,
-    barcode: item.barcode,
-    image: item.image,
-    sellingPrice: item.sellingPrice,
-    sellingCurrency: item.sellingCurrency,
-    quantity: 1,
-    price: 0
-  }
-  line.price = systemPrice(line)
-  lines.value = [line, ...lines.value]
-  flash(line.key)
-}
-
 function changeQuantity(line, delta) {
   const current = isValidQuantity(line.quantity) ? Number(line.quantity) : 1
-  line.quantity = Math.max(1, current + delta)
+  const next = current + delta
+  if (next < 1) return
+  if (line.maxQuantity != null && next > Number(line.maxQuantity)) return
+  line.quantity = next
 }
 
 function normalizeQuantity(line) {
+  const max = line.maxQuantity != null ? Number(line.maxQuantity) : null
   if (!isValidQuantity(line.quantity)) {
     const n = Math.floor(Number(line.quantity))
     line.quantity = Number.isFinite(n) && n >= 1 ? n : 1
   }
+  if (max != null && Number(line.quantity) > max) line.quantity = max
+  if (Number(line.quantity) < 1) line.quantity = 1
 }
 
 function removeLine(key) {
@@ -607,6 +645,10 @@ function setCurrency(next) {
   lines.value.forEach((line) => {
     const value = Number(line.price) || 0
     line.price = roundForCurrency(toDollar ? value / rate : value * rate, next)
+    line.unitPrice = roundForCurrency(
+      toDollar ? Number(line.unitPrice || 0) / rate : Number(line.unitPrice || 0) * rate,
+      next
+    )
   })
   currency.value = next
 }
@@ -614,55 +656,189 @@ function setCurrency(next) {
 function clearForm() {
   lines.value = []
   customerName.value = ''
-  selectedItem.value = null
-  searchKey.value++
+  loadedReceiptId.value = null
+  receiptCodeInput.value = ''
+  selectedCatalogItem.value = null
+  itemOptions.value = []
+  itemHasMore.value = false
+  itemSearchQuery.value = ''
 }
 
-function focusSearch() {
-  searchWrap.value?.querySelector('input')?.focus()
+function setScanMode(mode) {
+  if (mode === scanMode.value || saving.value) return
+  scanMode.value = mode
+  clearForm()
+  itemSearchKey.value += 1
 }
 
-async function fetchItems(query) {
-  itemLoading.value = true
+function catalogPrice(item) {
+  return unitPriceInReceiptCurrency(
+    item?.sellingPrice,
+    item?.sellingCurrency,
+    currency.value,
+    state.exchangeRate
+  )
+}
+
+function addCatalogItem(item) {
+  if (!item?.id) return
+  const existing = lines.value.find((line) => !line.receiptItemId && line.itemId === item.id)
+  if (existing) {
+    existing.quantity = (isValidQuantity(existing.quantity) ? Number(existing.quantity) : 1) + 1
+    flash(existing.key)
+    return
+  }
+  const price = catalogPrice(item)
+  const key = ++lineSeq
+  lines.value.unshift({
+    key,
+    receiptItemId: null,
+    itemId: item.id,
+    itemName: itemName(item),
+    nameAr: item.nameAr,
+    nameEn: item.nameEn,
+    barcode: item.barcode || '',
+    image: item.image,
+    unitPrice: price,
+    price,
+    quantity: 1,
+    maxQuantity: null
+  })
+  flash(key)
+}
+
+async function fetchItemPage(query, page, append) {
+  if (append) itemLoadingMore.value = true
+  else itemLoading.value = true
   try {
-    const response = await ItemService.getUserItems({ query, size: 20 })
-    itemOptions.value = response?.data?.data ?? []
+    const res = await ItemService.getUserItems({
+      query: query || undefined,
+      page,
+      size: ITEM_PAGE_SIZE
+    })
+    const items = res?.data?.data || []
+    const pagination = res?.data?.pagination
+    itemSearchPage.value = page
+    itemHasMore.value = pagination ? page + 1 < pagination.totalPages : items.length === ITEM_PAGE_SIZE
+    if (append) {
+      const existing = new Set(itemOptions.value.map((it) => it.id))
+      itemOptions.value.push(...items.filter((it) => !existing.has(it.id)))
+    } else {
+      itemOptions.value = items
+    }
   } catch {
-    itemOptions.value = []
+    if (!append) itemOptions.value = []
+    itemHasMore.value = false
   } finally {
     itemLoading.value = false
+    itemLoadingMore.value = false
   }
 }
 
 function onItemSearch(query) {
   clearTimeout(itemSearchTimer)
-  itemSearchTimer = setTimeout(() => fetchItems(query), 220)
+  const trimmed = (query || '').trim()
+  itemSearchQuery.value = trimmed
+  if (!trimmed) {
+    itemOptions.value = []
+    itemHasMore.value = false
+    itemSearchPage.value = 0
+    return
+  }
+  itemSearchTimer = setTimeout(() => {
+    fetchItemPage(trimmed, 0, false)
+  }, 180)
 }
 
-watch(selectedItem, (item) => {
-  if (!item) return
-  addLine(item)
-  selectedItem.value = null
-  // Remount the autocomplete so it is empty and ready for the next item.
-  searchKey.value++
-})
+function loadMoreItems() {
+  if (!itemHasMore.value || itemLoadingMore.value || itemLoading.value || !itemSearchQuery.value) return
+  fetchItemPage(itemSearchQuery.value, itemSearchPage.value + 1, true)
+}
 
-const { ingestBarcode } = useBarcodeCart({
-  addItem: addLine,
-  getItemName: itemName,
-  $t: (key) => $t(key === 'itemScanned' ? 'returnItemAdded' : key)
+async function addItemByBarcode(code) {
+  const trimmed = String(code || '').trim()
+  if (!trimmed) return
+  try {
+    const res = await ItemService.getItemByBarcode(trimmed)
+    const item = res?.data?.data
+    if (!item?.id) {
+      $notification($t('barcodeNotFound'), 'error')
+      return
+    }
+    addCatalogItem(item)
+  } catch {
+    $notification($t('barcodeNotFound'), 'error')
+  }
+}
+
+async function loadReceiptByCode(code) {
+  const trimmed = String(code || '').trim()
+  if (!trimmed || receiptLoading.value) return
+  receiptLoading.value = true
+  try {
+    const res = await ReceiptService.getPaidReceiptForReturn(trimmed)
+    const data = res?.data?.data
+    if (!data?.receiptId) {
+      $notification($t('returnReceiptNotFound'), 'error')
+      return
+    }
+    const returnable = (data.items || []).filter((row) => Number(row.returnableQuantity) > 0)
+    if (!returnable.length) {
+      $notification($t('returnReceiptNothingLeft'), 'warning')
+      loadedReceiptId.value = data.receiptId
+      lines.value = []
+      return
+    }
+    if (data.currency != null) {
+      currency.value = Number(data.currency)
+    }
+    if (data.customerName) {
+      customerName.value = data.customerName
+    }
+    loadedReceiptId.value = data.receiptId
+    receiptCodeInput.value = String(data.receiptId)
+    lines.value = returnable.map((row) => ({
+      key: ++lineSeq,
+      receiptItemId: row.receiptItemId,
+      itemId: row.itemId,
+      itemName: row.itemName,
+      barcode: row.itemBarcode,
+      image: row.itemImage,
+      unitPrice: Number(row.unitPrice) || 0,
+      price: Number(row.unitPrice) || 0,
+      quantity: Number(row.returnableQuantity) || 1,
+      maxQuantity: Number(row.returnableQuantity) || 1
+    }))
+    $notification($t('returnReceiptLoaded'), 'success')
+  } catch (error) {
+    $notification(translateApiError(error, $t, 'returnReceiptNotFound'), 'error')
+  } finally {
+    receiptLoading.value = false
+  }
+}
+
+function ingestBarcode(code) {
+  if (scanMode.value === 'item') addItemByBarcode(code)
+  else loadReceiptByCode(code)
+}
+
+watch(selectedCatalogItem, (item) => {
+  if (!item?.id) return
+  addCatalogItem(item)
+  selectedCatalogItem.value = null
+  itemOptions.value = []
+  itemHasMore.value = false
+  itemSearchQuery.value = ''
+  itemSearchKey.value += 1
 })
 
 useHardwareBarcode((code) => ingestBarcode(code), {
-  enabled: () => !scanDialog.value && !saving.value
+  enabled: () => !scanDialog.value && !saving.value && !receiptLoading.value
 })
 
 function onShortcut(event) {
   if (scanDialog.value) return
-  if (event.key === 'F2') {
-    event.preventDefault()
-    focusSearch()
-  } else if (event.key === 'F9' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
+  if (event.key === 'F9' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
     event.preventDefault()
     saveReturn()
   }
@@ -679,15 +855,25 @@ async function saveReturn() {
   const savedTotal = total.value
   const savedCurrency = currency.value
   try {
-    await ReturnedObjectService.createReturn({
+    if (scanMode.value === 'receipt' && !loadedReceiptId.value) {
+      $notification($t('returnScanReceiptFirst'), 'error')
+      return
+    }
+    const payload = {
       customerName: customerName.value?.trim() || null,
       currency: currency.value,
-      items: [...lines.value].reverse().map((line) => ({
-        itemId: line.itemId,
-        quantity: Number(line.quantity),
-        price: roundForCurrency(line.price, currency.value)
-      }))
-    })
+      items: [...lines.value].reverse().map((line) => {
+        const row = {
+          itemId: line.itemId,
+          quantity: Number(line.quantity),
+          price: roundForCurrency(line.price, currency.value)
+        }
+        if (line.receiptItemId) row.receiptItemId = line.receiptItemId
+        return row
+      })
+    }
+    if (scanMode.value === 'receipt') payload.receiptId = loadedReceiptId.value
+    await ReturnedObjectService.createReturn(payload)
     clearTimeout(savedTimer)
     savedFlash.value = { total: savedTotal, currency: savedCurrency }
     savedTimer = setTimeout(() => {
@@ -697,7 +883,7 @@ async function saveReturn() {
     loadReturns(true)
     loadTodayCount()
   } catch (error) {
-    $notification(error?.response?.data?.message || $t('returnSaveFailed'), 'error')
+    $notification(translateApiError(error, $t, 'returnSaveFailed'), 'error')
   } finally {
     saving.value = false
   }
@@ -778,7 +964,7 @@ async function loadReturns(resetPage = false) {
     returns.value = []
     pagination.totalPages = 0
     pagination.totalItems = 0
-    $notification(error?.response?.data?.message || $t('returnsLoadFailed'), 'error')
+    $notification(translateApiError(error, $t, 'returnsLoadFailed'), 'error')
   } finally {
     listLoading.value = false
   }
@@ -837,7 +1023,6 @@ onMounted(() => {
   }, 1000)
   window.addEventListener('keydown', onShortcut)
   if (!(Number(state.exchangeRate) > 0)) state.fetchDollarRate()
-  fetchItems('')
   loadReturns(true)
   loadTodayCount()
 })
@@ -1100,14 +1285,57 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-.scan-bar {
+.scan-dock {
   display: flex;
-  gap: 0.7rem;
-  padding: clamp(0.9rem, 2vh, 1.5rem);
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.75rem 0.85rem 0.8rem;
   background:
     linear-gradient(120deg, rgba(25, 119, 131, 0.1), rgba(50, 216, 238, 0.07) 60%, transparent),
     #f8fcfd;
   border-bottom: 1px solid var(--line);
+}
+
+.scan-mode {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #e5f1f3;
+}
+
+.scan-mode__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  height: 30px;
+  padding: 0 0.7rem;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: #4d656b;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.scan-mode__btn--on {
+  background: #fff;
+  color: #12555e;
+  box-shadow: 0 1px 4px rgba(15, 79, 88, 0.14);
+}
+
+.scan-mode__btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.scan-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
 }
 
 .scan-bar__field {
@@ -1116,9 +1344,35 @@ onUnmounted(() => {
   min-width: 0;
 }
 
+.scan-bar__input {
+  width: 100%;
+  height: 40px;
+  padding-inline-start: 2.4rem;
+  padding-inline-end: 0.75rem;
+  border-radius: 12px;
+  border: 1.5px solid rgba(25, 119, 131, 0.22);
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(25, 119, 131, 0.05);
+  font-size: 0.9rem;
+  color: #163e44;
+  outline: none;
+}
+
+.scan-bar__input:focus {
+  border-color: rgba(25, 119, 131, 0.55);
+}
+
+.receipt-loaded-hint {
+  margin: 0.55rem 0 0;
+  padding: 0 0.25rem;
+  font-size: 0.82rem;
+  color: #5f7a7e;
+  word-break: break-all;
+}
+
 .scan-bar__lead {
   position: absolute;
-  inset-inline-start: 16px;
+  inset-inline-start: 12px;
   top: 50%;
   transform: translateY(-50%);
   z-index: 1;
@@ -1126,48 +1380,55 @@ onUnmounted(() => {
   pointer-events: none;
 }
 
-.scan-bar__kbd {
-  position: absolute;
-  inset-inline-end: 44px;
-  top: 50%;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
 .scan-bar__ac :deep(.pos-ac__field) {
-  min-height: clamp(52px, 6.6vh, 68px);
-  padding-inline-start: 3rem !important;
-  padding-inline-end: 5rem !important;
-  border-radius: 16px;
+  min-height: 40px;
+  height: 40px;
+  padding-inline-start: 2.4rem !important;
+  padding-inline-end: 0.7rem !important;
+  border-radius: 12px;
   border: 1.5px solid rgba(25, 119, 131, 0.22);
   background: #fff;
-  box-shadow: 0 4px 12px rgba(25, 119, 131, 0.06);
+  box-shadow: 0 2px 8px rgba(25, 119, 131, 0.05);
 }
 
 .scan-bar__ac :deep(.pos-ac__input) {
-  font-size: clamp(0.95rem, 1.8vh, 1.15rem);
+  font-size: 0.9rem;
 }
 
 .scan-bar__btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0 clamp(1rem, 1.6vw, 1.8rem);
+  flex: 0 0 auto;
+  gap: 0.35rem;
+  height: 40px;
+  padding: 0 0.75rem;
   border: none;
-  border-radius: 16px;
-  background: linear-gradient(140deg, var(--teal-dark), var(--teal) 50%, var(--cyan));
+  border-radius: 12px;
+  background: linear-gradient(140deg, var(--teal-dark), var(--teal) 55%, #1aa3b5);
   color: #fff;
   font-family: inherit;
-  font-weight: 800;
-  font-size: 0.95rem;
+  font-weight: 700;
+  font-size: 0.82rem;
   cursor: pointer;
-  box-shadow: 0 8px 18px rgba(25, 119, 131, 0.28);
+  box-shadow: 0 4px 10px rgba(25, 119, 131, 0.22);
   transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.scan-bar__btn--quiet {
+  background: #fff;
+  color: #12555e;
+  border: 1.5px solid rgba(25, 119, 131, 0.28);
+  box-shadow: none;
 }
 
 .scan-bar__btn:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 12px 24px rgba(25, 119, 131, 0.32);
+  box-shadow: 0 6px 14px rgba(25, 119, 131, 0.24);
+}
+
+.scan-bar__btn--quiet:hover:not(:disabled) {
+  background: rgba(25, 119, 131, 0.06);
+  box-shadow: none;
 }
 
 .scan-bar__btn:disabled {
@@ -1806,15 +2067,15 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.55rem;
-  min-height: clamp(54px, 7vh, 68px);
+  gap: 0.45rem;
+  min-height: 44px;
   border: none;
-  border-radius: 18px;
+  border-radius: 12px;
   background: linear-gradient(140deg, var(--teal-dark), var(--teal) 50%, var(--cyan));
   color: #fff;
   font-family: inherit;
-  font-size: clamp(1rem, 1.9vh, 1.15rem);
-  font-weight: 850;
+  font-size: 0.95rem;
+  font-weight: 800;
   cursor: pointer;
   box-shadow: 0 12px 26px rgba(25, 119, 131, 0.3);
   transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
@@ -2230,12 +2491,8 @@ onUnmounted(() => {
     min-height: 420px;
   }
 
-  .scan-bar__kbd {
-    display: none;
-  }
-
   .scan-bar__ac :deep(.pos-ac__field) {
-    padding-inline-end: 2.2rem !important;
+    padding-inline-end: 0.7rem !important;
   }
 }
 

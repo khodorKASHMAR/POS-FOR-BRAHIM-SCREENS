@@ -65,7 +65,7 @@ export function useInfiniteScroll(sentinelRef, loadMore, canLoadMore = () => tru
           Promise.resolve(loadMore()).catch(() => {})
         }
       },
-      { root: nearestScrollParent(el), rootMargin: '400px 0px', threshold: 0 }
+      { root: nearestScrollParent(el), rootMargin: '0px 0px', threshold: 0 }
     )
     observer.observe(el)
   }

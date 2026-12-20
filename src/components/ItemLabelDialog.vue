@@ -1,7 +1,7 @@
 <template>
   <v-dialog
     :model-value="modelValue"
-    max-width="860"
+    max-width="920"
     :persistent="busy"
     content-class="item-label-overlay"
     @update:model-value="close"
@@ -123,91 +123,100 @@
           </div>
 
           <div class="ld-field">
-            <span class="ld-label">
-              <v-icon size="16">mdi-format-text</v-icon>
-              {{ $t('labelNameOnLabel') }}
-            </span>
-            <div class="ld-names">
-              <v-text-field
-                v-if="showArabic"
-                v-model="nameAr"
-                dir="rtl"
-                :label="$t('labelNameAr')"
-                density="compact"
-                variant="outlined"
-                hide-details
-                :append-inner-icon="nameAr !== itemNameFor('ar') ? 'mdi-restore' : undefined"
-                @click:append-inner="nameAr = itemNameFor('ar')"
-              />
-              <v-text-field
-                v-if="showEnglish"
-                v-model="nameEn"
-                dir="ltr"
-                :label="$t('labelNameEn')"
-                density="compact"
-                variant="outlined"
-                hide-details
-                :append-inner-icon="nameEn !== itemNameFor('en') ? 'mdi-restore' : undefined"
-                @click:append-inner="nameEn = itemNameFor('en')"
-              />
+            <div class="ld-labelrow">
+              <span class="ld-label">
+                <v-icon size="16">mdi-format-text</v-icon>
+                {{ $t('labelNameOnLabel') }}
+              </span>
+              <button
+                type="button"
+                class="ld-freetext"
+                :class="{ active: freeTextOn }"
+                @click="toggleFreeText"
+              >
+                <v-icon size="15">mdi-text-box-edit-outline</v-icon>
+                {{ $t('labelFreeText') }}
+              </button>
+            </div>
+            <textarea
+              v-if="freeTextOn"
+              ref="freeTextEl"
+              v-model="freeText"
+              class="ld-free"
+              rows="4"
+              :dir="freeTextDir"
+            />
+            <div v-else class="ld-names">
+              <div v-if="showArabic" class="ld-name-block">
+                <span class="ld-name__cap">{{ $t('labelNameAr') }}</span>
+                <div class="ld-name">
+                  <input v-model="nameAr" dir="rtl" type="text" @focus="revealStart" />
+                  <button
+                    v-if="nameAr !== itemNameFor('ar')"
+                    type="button"
+                    class="ld-name__restore"
+                    :title="$t('labelPositionReset')"
+                    @click="nameAr = itemNameFor('ar')"
+                  >
+                    <v-icon size="16">mdi-restore</v-icon>
+                  </button>
+                </div>
+              </div>
+              <div v-if="showEnglish" class="ld-name-block">
+                <span class="ld-name__cap">{{ $t('labelNameEn') }}</span>
+                <div class="ld-name">
+                  <input v-model="nameEn" dir="ltr" type="text" @focus="revealStart" />
+                  <button
+                    v-if="nameEn !== itemNameFor('en')"
+                    type="button"
+                    class="ld-name__restore"
+                    :title="$t('labelPositionReset')"
+                    @click="nameEn = itemNameFor('en')"
+                  >
+                    <v-icon size="16">mdi-restore</v-icon>
+                  </button>
+                </div>
+              </div>
             </div>
             <small class="ld-hint">
               <v-icon size="14">mdi-information-outline</v-icon>
-              {{ $t('labelNameHint') }}
+              {{ $t(freeTextOn ? 'labelFreeTextHint' : 'labelNameHint') }}
             </small>
           </div>
 
-          <div class="ld-field ld-field--inline">
-            <span class="ld-label">
-              <v-icon size="16">mdi-format-size</v-icon>
-              {{ $t('labelTextSize') }}
-            </span>
-            <div class="ld-stepper">
-              <button
-                type="button"
-                :disabled="textSize <= LABEL_TEXT_SIZE_MIN"
-                :aria-label="$t('labelTextSmaller')"
-                :title="$t('labelTextSmaller')"
-                @click="changeTextSize(-LABEL_TEXT_SIZE_STEP)"
-              >
-                <v-icon size="18">mdi-format-font-size-decrease</v-icon>
-              </button>
-              <button
-                type="button"
-                class="ld-stepper__value"
-                :disabled="textSize === LABEL_TEXT_SIZE_DEFAULT"
-                :title="$t('labelTextSizeReset')"
-                @click="changeTextSize(LABEL_TEXT_SIZE_DEFAULT - textSize)"
-              >
-                {{ textSize }}%
-              </button>
-              <button
-                type="button"
-                :disabled="!canEnlargeText"
-                :aria-label="$t('labelTextLarger')"
-                :title="preview.namesShrunk ? $t('labelTextSizeMaxed') : $t('labelTextLarger')"
-                @click="changeTextSize(LABEL_TEXT_SIZE_STEP)"
-              >
-                <v-icon size="18">mdi-format-font-size-increase</v-icon>
-              </button>
-            </div>
-          </div>
-
-          <div class="ld-field-row">
+          <div class="ld-adjust">
             <div class="ld-field">
               <span class="ld-label">
-                <v-icon size="16">mdi-cash-multiple</v-icon>
-                {{ $t('labelCurrency') }}
+                <v-icon size="16">mdi-format-size</v-icon>
+                {{ $t('labelTextSize') }}
               </span>
-              <div class="ld-seg">
+              <div class="ld-stepper">
                 <button
-                  v-for="option in currencyOptions"
-                  :key="option.value"
                   type="button"
-                  :class="{ active: currency === option.value }"
-                  @click="currency = option.value"
+                  :disabled="textSize <= LABEL_TEXT_SIZE_MIN"
+                  :aria-label="$t('labelTextSmaller')"
+                  :title="$t('labelTextSmaller')"
+                  @click="changeTextSize(-LABEL_TEXT_SIZE_STEP)"
                 >
-                  {{ $t(option.label) }}
+                  <v-icon size="18">mdi-format-font-size-decrease</v-icon>
+                </button>
+                <button
+                  type="button"
+                  class="ld-stepper__value"
+                  :disabled="textSize === LABEL_TEXT_SIZE_DEFAULT"
+                  :title="$t('labelTextSizeReset')"
+                  @click="changeTextSize(LABEL_TEXT_SIZE_DEFAULT - textSize)"
+                >
+                  {{ textSize }}%
+                </button>
+                <button
+                  type="button"
+                  :disabled="!canEnlargeText"
+                  :aria-label="$t('labelTextLarger')"
+                  :title="preview.namesShrunk ? $t('labelTextSizeMaxed') : $t('labelTextLarger')"
+                  @click="changeTextSize(LABEL_TEXT_SIZE_STEP)"
+                >
+                  <v-icon size="18">mdi-format-font-size-increase</v-icon>
                 </button>
               </div>
             </div>
@@ -235,10 +244,91 @@
             </div>
           </div>
 
+          <div class="ld-field">
+            <span class="ld-label">
+              <v-icon size="16">mdi-cash-multiple</v-icon>
+              {{ $t('labelCurrency') }}
+            </span>
+            <div class="ld-seg ld-seg--3">
+              <button
+                v-for="option in currencyOptions"
+                :key="option.value"
+                type="button"
+                :class="{ active: currency === option.value }"
+                @click="currency = option.value"
+              >
+                {{ $t(option.label) }}
+              </button>
+            </div>
+          </div>
+
+          <div class="ld-field">
+            <span class="ld-label">
+              <v-icon size="16">mdi-calendar-clock</v-icon>
+              {{ $t('labelExpiry') }}
+            </span>
+            <div class="ld-seg ld-seg--3">
+              <button
+                v-for="option in expiryOptions"
+                :key="option.value"
+                type="button"
+                :class="{ active: expiryMode === option.value }"
+                @click="setExpiryMode(option.value)"
+              >
+                {{ $t(option.label) }}
+              </button>
+            </div>
+            <div v-if="expiryMode === 'stock'" class="ld-dates">
+              <small v-if="stockLoading" class="ld-hint">{{ $t('labelExpiryLoading') }}</small>
+              <small v-else-if="!stockExpiryOptions.length" class="ld-hint">{{ $t('labelExpiryEmpty') }}</small>
+              <button
+                v-for="row in stockExpiryOptions"
+                :key="row.iso"
+                type="button"
+                class="ld-date"
+                :class="{ active: stockExpiry === row.iso }"
+                @click="selectStockExpiry(row.iso)"
+              >
+                <span class="ld-date__value">{{ row.label }}</span>
+                <span v-if="row.qty > 0" class="ld-date__qty">{{ row.qty }}</span>
+              </button>
+            </div>
+            <div v-else-if="expiryMode === 'custom'" class="ld-expiry">
+              <PosDateInput v-model="customExpiry" :placeholder="$t('expiryDate')" />
+              <button
+                v-if="customExpiry"
+                type="button"
+                class="ld-name__restore"
+                :aria-label="$t('labelExpiryNone')"
+                @click="customExpiry = ''"
+              >
+                <v-icon size="16">mdi-close</v-icon>
+              </button>
+            </div>
+          </div>
+
           <div class="ld-price">
             <span class="ld-price__label">{{ $t('labelPriceOnLabel') }}</span>
-            <strong class="ld-price__value">{{ priceText || '—' }}</strong>
-            <small v-if="isConverted" class="ld-price__rate">{{ rateHint }}</small>
+            <div class="ld-price__lines">
+              <strong v-if="!priceParts.length">—</strong>
+              <strong
+                v-for="(line, index) in priceParts"
+                :key="index"
+                class="ld-price__pair"
+                :class="{ 'ld-price__pair--base': index === 0 }"
+                dir="ltr"
+              >
+                <span class="ld-num">{{ line.amount }}</span>
+                <span>{{ line.word }}</span>
+              </strong>
+            </div>
+            <small v-if="isConverted" class="ld-price__rate">
+              <span>{{ $t('labelRateHint') }}</span>
+              <span class="ld-price__eq" dir="ltr">
+                <span>1$ = {{ rateAmount }}</span>
+                <span>L.L.</span>
+              </span>
+            </small>
           </div>
         </section>
       </div>
@@ -258,9 +348,12 @@
 </template>
 
 <script setup>
-import { computed, getCurrentInstance, ref, watch } from 'vue'
+import { computed, getCurrentInstance, nextTick, ref, watch } from 'vue'
+import { translateApiError } from '../utils/apiError'
 import { useState } from '../store/state'
 import ItemService from '../services/ItemService'
+import StockItemService from '../services/StockItemService'
+import PosDateInput from './PosDateInput.vue'
 import { CurrencyEnum } from '../constants/enums'
 import { unitPriceInReceiptCurrency } from '../constants/currency'
 import {
@@ -272,7 +365,9 @@ import {
   LABEL_TEXT_SIZE_STEP,
   LABEL_WIDTH_MM,
   MAX_LABEL_COPIES,
+  formatLabelExpiry,
   formatLabelPrice,
+  formatLabelPriceParts,
   getLabelOffset,
   getLabelTextSize,
   layoutItemLabel,
@@ -307,9 +402,18 @@ const languageOptions = [
   { value: 'both', label: 'labelBoth' }
 ]
 
+const CURRENCY_BOTH = 'both'
+
 const currencyOptions = [
   { value: CurrencyEnum.DOLLAR, label: 'labelDollar' },
-  { value: CurrencyEnum.LBP, label: 'labelLira' }
+  { value: CurrencyEnum.LBP, label: 'labelLira' },
+  { value: CURRENCY_BOTH, label: 'labelBoth' }
+]
+
+const expiryOptions = [
+  { value: 'none', label: 'labelExpiryNone' },
+  { value: 'stock', label: 'labelExpiryStock' },
+  { value: 'custom', label: 'labelExpiryCustom' }
 ]
 
 const moves = [
@@ -324,7 +428,16 @@ const currentItem = ref(null)
 const language = ref('ar')
 const nameAr = ref('')
 const nameEn = ref('')
+const freeTextOn = ref(false)
+const freeText = ref('')
+const freeTextEl = ref(null)
 const currency = ref(CurrencyEnum.DOLLAR)
+const expiryMode = ref('none')
+const expiryTouched = ref(false)
+const stockExpiries = ref([])
+const stockExpiry = ref('')
+const customExpiry = ref('')
+const stockLoading = ref(false)
 const copies = ref(1)
 const generating = ref(false)
 const printing = ref(false)
@@ -355,22 +468,167 @@ const itemCurrency = computed(() => {
   return value != null && value !== '' ? Number(value) : CurrencyEnum.DOLLAR
 })
 
-const isConverted = computed(() => itemCurrency.value !== currency.value)
-
-const priceText = computed(() => {
-  const item = currentItem.value
-  if (!item) return ''
-  const amount = unitPriceInReceiptCurrency(item.sellingPrice, itemCurrency.value, currency.value, state.exchangeRate)
-  return formatLabelPrice(amount, currency.value, language.value !== 'en')
+const shownCurrencies = computed(() => {
+  if (currency.value === CURRENCY_BOTH) {
+    const own = itemCurrency.value
+    const other = own === CurrencyEnum.LBP ? CurrencyEnum.DOLLAR : CurrencyEnum.LBP
+    return [own, other]
+  }
+  return [Number(currency.value)]
 })
 
-const rateHint = computed(() =>
-  $t('labelRateHint').replace('{rate}', Number(state.exchangeRate || 0).toLocaleString('en-US'))
+const isConverted = computed(() => shownCurrencies.value.some((code) => code !== itemCurrency.value))
+
+const priceParts = computed(() => {
+  const item = currentItem.value
+  if (!item) return []
+  const rtl = language.value !== 'en'
+  return shownCurrencies.value
+    .map((code) => {
+      const amount = unitPriceInReceiptCurrency(item.sellingPrice, itemCurrency.value, code, state.exchangeRate)
+      return formatLabelPriceParts(amount, code, rtl)
+    })
+    .filter(Boolean)
+})
+
+const priceLines = computed(() => {
+  const item = currentItem.value
+  if (!item) return []
+  const rtl = language.value !== 'en'
+  return shownCurrencies.value.map((code) => {
+    const amount = unitPriceInReceiptCurrency(item.sellingPrice, itemCurrency.value, code, state.exchangeRate)
+    return formatLabelPrice(amount, code, rtl)
+  })
+})
+
+const rateAmount = computed(() => Number(state.exchangeRate || 0).toLocaleString('en-US'))
+
+function normalizeExpiry(value) {
+  if (value == null || value === '') return ''
+  if (Array.isArray(value) && value.length >= 3) {
+    const [y, m, d] = value
+    return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+  }
+  const text = String(value).slice(0, 10)
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : ''
+}
+
+function collectStockExpiries(batches) {
+  const map = new Map()
+  for (const batch of batches || []) {
+    const iso = normalizeExpiry(batch?.expiryDate)
+    if (!iso) continue
+    const qty = Number(batch.availableQuantity)
+    const prev = map.get(iso) || { iso, qty: 0 }
+    if (Number.isFinite(qty) && qty > 0) prev.qty += qty
+    map.set(iso, prev)
+  }
+  return [...map.values()].sort((a, b) => a.iso.localeCompare(b.iso))
+}
+
+function todayIso() {
+  const today = new Date()
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+}
+
+function pickStockExpiry(rows) {
+  const today = todayIso()
+  return rows.find((row) => row.iso >= today)?.iso || rows[rows.length - 1]?.iso || ''
+}
+
+function formatChipDate(iso) {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(y, m - 1, d).toLocaleDateString(state.lang === 'ar' ? 'ar-LB' : 'en-US', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  })
+}
+
+const stockExpiryOptions = computed(() =>
+  stockExpiries.value.map((row) => ({ ...row, label: formatChipDate(row.iso) }))
 )
+
+let stockToken = 0
+
+async function loadStockExpiries(itemId) {
+  const token = ++stockToken
+  stockLoading.value = true
+  stockExpiries.value = []
+  try {
+    if (!itemId) return
+    const response = await StockItemService.getItemBatches(itemId)
+    if (token !== stockToken) return
+    stockExpiries.value = collectStockExpiries(response?.data?.data || [])
+    if (!expiryTouched.value && stockExpiries.value.length) {
+      expiryMode.value = 'stock'
+      stockExpiry.value = pickStockExpiry(stockExpiries.value)
+    }
+  } catch {
+    if (token === stockToken) stockExpiries.value = []
+  } finally {
+    if (token === stockToken) stockLoading.value = false
+  }
+}
+
+function setExpiryMode(mode) {
+  expiryTouched.value = true
+  expiryMode.value = mode
+  if (mode === 'stock' && !stockExpiry.value && stockExpiries.value.length) {
+    stockExpiry.value = pickStockExpiry(stockExpiries.value)
+  }
+}
+
+function selectStockExpiry(iso) {
+  expiryTouched.value = true
+  expiryMode.value = 'stock'
+  stockExpiry.value = iso
+}
+
+const expiryIso = computed(() => {
+  if (expiryMode.value === 'stock') return stockExpiry.value
+  if (expiryMode.value === 'custom') return normalizeExpiry(customExpiry.value)
+  return ''
+})
 
 const clampCopies = (value) => Math.min(MAX_LABEL_COPIES, Math.max(1, Math.floor(Number(value) || 1)))
 
+const freeTextDir = computed(() => (language.value === 'en' ? 'ltr' : 'rtl'))
+
+function nameLineRtl(text) {
+  if (language.value === 'en') return false
+  if (language.value === 'ar') return true
+  return /[\u0600-\u06FF]/.test(text)
+}
+
+function revealStart(event) {
+  const el = event.target
+  requestAnimationFrame(() => {
+    el.scrollLeft = el.dir === 'rtl' ? el.scrollWidth : 0
+  })
+}
+
+function toggleFreeText() {
+  if (!freeTextOn.value && !freeText.value.trim()) {
+    const lines = []
+    if (showArabic.value && nameAr.value.trim()) lines.push(nameAr.value.trim())
+    if (showEnglish.value && nameEn.value.trim()) lines.push(nameEn.value.trim())
+    freeText.value = lines.join('\n')
+  }
+  freeTextOn.value = !freeTextOn.value
+  if (freeTextOn.value) nextTick(() => freeTextEl.value?.focus())
+}
+
 const labelNames = computed(() => {
+  if (freeTextOn.value) {
+    const raw = freeText.value.replace(/\r\n/g, '\n').split('\n')
+    while (raw.length && !raw[0].trim()) raw.shift()
+    while (raw.length && !raw[raw.length - 1].trim()) raw.pop()
+    return raw.map((line) => {
+      const text = line.trim()
+      return text ? { text, rtl: nameLineRtl(text) } : { text: '\u200B', rtl: false }
+    })
+  }
   const names = []
   if (showArabic.value) names.push({ text: nameAr.value, rtl: true })
   if (showEnglish.value) names.push({ text: nameEn.value, rtl: false })
@@ -380,7 +638,9 @@ const labelNames = computed(() => {
 const labelContent = computed(() => ({
   names: labelNames.value,
   barcode: barcode.value,
-  price: priceText.value,
+  prices: priceLines.value,
+  expiry: formatLabelExpiry(expiryIso.value, language.value !== 'en'),
+  expiryRtl: language.value !== 'en',
   textSize: textSize.value
 }))
 
@@ -446,7 +706,7 @@ const canPrint = computed(
   () =>
     !busy.value &&
     !!barcode.value &&
-    labelNames.value.every((n) => n.text.trim()) &&
+    labelNames.value.every((n) => n.text === '\u200B' || n.text.trim()) &&
     !!preview.value.url
 )
 
@@ -462,7 +722,20 @@ watch(
     language.value = state.lang === 'en' ? 'en' : 'ar'
     nameAr.value = itemNameFor('ar')
     nameEn.value = itemNameFor('en')
+    freeTextOn.value = false
+    freeText.value = ''
+    nextTick(() => {
+      document.querySelectorAll('.ld-name input').forEach((el) => {
+        el.scrollLeft = el.dir === 'rtl' ? el.scrollWidth : 0
+      })
+    })
     currency.value = itemCurrency.value
+    expiryMode.value = 'none'
+    expiryTouched.value = false
+    stockExpiry.value = ''
+    customExpiry.value = ''
+    stockExpiries.value = []
+    loadStockExpiries(currentItem.value?.id)
   },
   { immediate: true }
 )
@@ -478,9 +751,6 @@ function itemPayload(item, newBarcode) {
     nameEn: item.nameEn,
     barcode: newBarcode,
     categoryId: item.categoryId,
-    buyingPrice: item.buyingPrice,
-    buyingCurrency: item.buyingCurrency,
-    buyingRate: item.buyingRate,
     sellingPrice: item.sellingPrice,
     sellingCurrency: item.sellingCurrency
   }
@@ -498,14 +768,14 @@ async function generateBarcode() {
     const newBarcode = codeResponse?.data?.data?.barcode
     const fullItem = itemResponse?.data?.data
     if (!newBarcode || !fullItem) throw new Error('Barcode generation returned no data')
-    const response = await ItemService.updateItem(previousId, itemPayload(fullItem, newBarcode))
+    const response = await ItemService.updateItem(previousId, itemPayload(fullItem, newBarcode), null, null)
     const saved = response?.data?.data
     if (!response?.data?.success || !saved) throw new Error('Item update failed')
     currentItem.value = { ...currentItem.value, ...saved, barcode: saved.barcode || newBarcode }
     emit('item-updated', saved, previousId)
     $notification($t('labelBarcodeSaved'), 'success')
   } catch (e) {
-    $notification(e?.response?.data?.message || $t('errorGeneratingBarcode'), 'error')
+    $notification(translateApiError(e, $t, 'errorGeneratingBarcode'), 'error')
   } finally {
     generating.value = false
   }
@@ -667,6 +937,11 @@ async function print() {
 
 .ld-preview__code {
   margin-inline-start: auto;
+  min-width: 0;
+  max-width: 58%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 0.72rem;
   font-weight: 600;
   color: var(--muted);
@@ -715,7 +990,8 @@ async function print() {
 /* Arrows around the sticker; kept LTR so "left" is always on the left. */
 .ld-pad {
   display: grid;
-  grid-template-columns: 34px minmax(0, 320px) 34px;
+  grid-template-columns: 34px minmax(0, 1fr) 34px;
+  max-width: 100%;
   grid-template-areas:
     '. up .'
     'left paper right'
@@ -911,10 +1187,71 @@ async function print() {
   min-width: 0;
 }
 
-.ld-field-row {
+.ld-adjust {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.85rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.7rem;
+}
+
+.ld-adjust .ld-stepper {
+  width: 100%;
+}
+
+.ld-adjust .ld-stepper input,
+.ld-adjust .ld-stepper .ld-stepper__value {
+  flex: 1;
+  width: auto;
+}
+
+.ld-labelrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.ld-freetext {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  height: 28px;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--teal);
+  background: #ffffff;
+  color: var(--teal);
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ld-freetext.active {
+  border-color: transparent;
+  color: #ffffff;
+  background: linear-gradient(135deg, var(--teal), var(--teal-bright));
+}
+
+.ld-free {
+  width: 100%;
+  min-height: 96px;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  resize: vertical;
+  outline: none;
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--ink);
+  background:
+    linear-gradient(#ffffff, #ffffff) padding-box,
+    linear-gradient(135deg, #2293a1, #32d8ee) border-box;
+}
+
+.ld-free:focus {
+  box-shadow: 0 0 0 3px rgba(25, 119, 131, 0.14);
 }
 
 .ld-label {
@@ -930,16 +1267,77 @@ async function print() {
   color: var(--teal);
 }
 
-/* Room for both name fields, so switching language does not resize the dialog. */
 .ld-names {
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
-  min-height: 89px;
 }
 
-.ld-names > * {
+.ld-name-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
   flex: 0 0 auto;
+}
+
+.ld-name__cap {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.ld-name-block:has(input[dir='ltr']) .ld-name__cap {
+  direction: ltr;
+  text-align: left;
+}
+
+.ld-name {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 44px;
+  padding-inline: 0.85rem 0.35rem;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background:
+    linear-gradient(#ffffff, #ffffff) padding-box,
+    linear-gradient(135deg, #2293a1, #32d8ee) border-box;
+  transition: box-shadow 0.2s ease;
+}
+
+.ld-name:focus-within {
+  box-shadow: 0 0 0 3px rgba(25, 119, 131, 0.14);
+}
+
+.ld-name input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: start;
+}
+
+.ld-name__restore {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 9px;
+  background: var(--teal-wash);
+  color: var(--teal);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ld-name__restore:hover {
+  background: rgba(25, 119, 131, 0.16);
 }
 
 .ld-hint {
@@ -962,6 +1360,11 @@ async function print() {
 
 .ld-seg--3 {
   grid-template-columns: repeat(3, 1fr);
+}
+
+.ld-seg--3 button {
+  padding: 0 0.3rem;
+  font-size: 0.78rem;
 }
 
 .ld-seg button {
@@ -1043,11 +1446,65 @@ async function print() {
   cursor: default;
 }
 
-.ld-field--inline {
-  flex-direction: row;
+.ld-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.ld-date {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.85rem;
+  gap: 0.35rem;
+  height: 34px;
+  padding: 0 0.7rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background:
+    linear-gradient(#ffffff, #ffffff) padding-box,
+    linear-gradient(135deg, rgba(34, 147, 161, 0.4), rgba(50, 216, 238, 0.45)) border-box;
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ld-date.active {
+  background:
+    linear-gradient(#e7f6f8, #e7f6f8) padding-box,
+    linear-gradient(135deg, #2293a1, #32d8ee) border-box;
+  color: var(--teal);
+}
+
+.ld-date__value {
+  unicode-bidi: isolate;
+}
+
+.ld-date__qty {
+  direction: ltr;
+  unicode-bidi: isolate;
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.ld-expiry {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ld-expiry :deep(.pos-date-input) {
+  flex: 1;
+  min-width: 0;
+}
+
+.ld-expiry :deep(.pos-date-field) {
+  min-height: 44px;
+  border-radius: 12px;
+  background:
+    linear-gradient(#ffffff, #ffffff) padding-box,
+    linear-gradient(135deg, #2293a1, #32d8ee) border-box;
 }
 
 .ld-stepper input::-webkit-outer-spin-button,
@@ -1058,11 +1515,11 @@ async function print() {
 
 .ld-price {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem 0.6rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
   margin-top: auto;
-  padding: 0.75rem 0.9rem;
+  padding: 0.55rem 0.8rem;
   border-radius: 14px;
   background: linear-gradient(135deg, rgba(25, 119, 131, 0.07), rgba(50, 216, 238, 0.08));
   border: 1px solid rgba(25, 119, 131, 0.14);
@@ -1074,18 +1531,48 @@ async function print() {
   color: var(--muted);
 }
 
-.ld-price__value {
-  font-size: 1.1rem;
+.ld-price__lines {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  direction: ltr;
+  gap: 0.15rem 0.85rem;
+}
+
+.ld-price__pair {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 1.05rem;
   font-weight: 800;
   color: var(--teal);
+  unicode-bidi: isolate;
+}
+
+.ld-num {
   direction: ltr;
   unicode-bidi: isolate;
 }
 
+.ld-price__pair--base {
+  font-size: 1.25rem;
+}
+
 .ld-price__rate {
-  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
   font-size: 0.72rem;
   color: var(--muted);
+}
+
+.ld-price__eq {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.28rem;
+  unicode-bidi: isolate;
 }
 
 /* Footer */
@@ -1167,6 +1654,21 @@ async function print() {
 @media (max-width: 760px) {
   .ld-body {
     grid-template-columns: 1fr;
+  }
+
+  .ld-preview,
+  .ld-options {
+    min-width: 0;
+  }
+
+  .ld-position,
+  .ld-printer {
+    flex-wrap: wrap;
+  }
+
+  .ld-position .ld-btn,
+  .ld-printer .ld-btn {
+    margin-inline-start: auto;
   }
 
   .ld-preview {

@@ -1,28 +1,27 @@
 import { inject } from 'vue'
 import ItemService from '../services/ItemService'
 import { normalizeBarcode } from '../utils/barcode'
-
-async function findItemByBarcode(code) {
-  try {
-    const response = await ItemService.getItemByBarcode(code)
-    return response?.data?.data
-  } catch {
-    return null
-  }
-}
+import { translateApiError } from '../utils/apiError'
 
 /**
  * @param {{
  *   addItem: (item: any) => void,
  *   getItemName: (item: any) => string,
- *   $t: (key: string) => string
- * }} options
+ *   $t: (key: string) => string,
+ *   requireAvailableStock?: boolean | (() => boolean)
+ * }} options requireAvailableStock defaults to true; pass false (or a getter) to allow out-of-stock items.
  */
-export function useBarcodeCart({ addItem, getItemName, $t }) {
+export function useBarcodeCart({ addItem, getItemName, $t, requireAvailableStock = true }) {
   const $notification = inject('$notification')
   let lastCode = ''
   let lastAt = 0
   let inflight = false
+
+  function notifyError(message) {
+    if (typeof $notification === 'function') {
+      $notification(message, 'error', 2800)
+    }
+  }
 
   async function ingestBarcode(rawCode, { silent } = {}) {
     const code = normalizeBarcode(rawCode)
@@ -36,19 +35,27 @@ export function useBarcodeCart({ addItem, getItemName, $t }) {
     inflight = true
     let item
     try {
-      item = await findItemByBarcode(code)
+      const mustHaveStock = typeof requireAvailableStock === 'function'
+        ? requireAvailableStock()
+        : requireAvailableStock
+      const response = await ItemService.getItemByBarcode(code, { requireAvailableStock: mustHaveStock })
+      item = response?.data?.data
+    } catch (error) {
+      notifyError(translateApiError(error, $t, 'barcodeNotFound'))
+      return null
     } finally {
       inflight = false
     }
 
     if (!item) {
-      if (typeof $notification === 'function') {
-        $notification($t('barcodeNotFound'), 'error', 2800)
-      }
+      notifyError($t('barcodeNotFound'))
       return null
     }
 
-    addItem(item)
+    const added = addItem(item)
+    if (added === false) {
+      return null
+    }
     if (!silent && typeof $notification === 'function') {
       const name = getItemName(item)
       $notification(name ? `${$t('itemScanned')}: ${name}` : $t('itemScanned'), 'success', 1600)

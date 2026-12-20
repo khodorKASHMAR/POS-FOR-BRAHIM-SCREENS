@@ -32,16 +32,30 @@ const PRINT_THRESHOLD = 160
 /** The user's offset moves the whole design in whole mm (positive X = right, positive Y = down). */
 export const LABEL_OFFSET_STEP_MM = 1
 const BARCODE_QUIET_ZONE = 16
-const BARCODE_BAR_HEIGHT = 72
 const FONT_FAMILY = '"Segoe UI", Tahoma, Arial, sans-serif'
-const NAME_MAX_SIZE = 34
-const BILINGUAL_MAX_SIZE = 28
 const NAME_MIN_SIZE = 12
 const NAME_LINE_HEIGHT = 1.15
 const NAME_BLOCK_GAP = 4
-const NAME_FOOTER_GAP = 10
-const PRICE_SIZE = 30
-const PRICE_BARCODE_GAP = 6
+/** Names stay at least this many dots (~2.5 mm) when a roomier preset can be given up. */
+const NAME_READABLE = 20
+
+/**
+ * Roomy first, then tighter barcode and price so a second price and an expiry line
+ * can join the sticker without pushing the name below a readable size.
+ * The first preset matches the original single-price label.
+ */
+const LABEL_PRESETS = [
+  { bar: 72, barcodeFont: 24, price: 30, expiry: 20, nameSingle: 34, nameBoth: 28, footerGap: 10, priceGap: 4, expiryGap: 5, barcodeGap: 6 },
+  { bar: 64, barcodeFont: 20, price: 26, expiry: 18, nameSingle: 30, nameBoth: 24, footerGap: 8, priceGap: 3, expiryGap: 4, barcodeGap: 5 },
+  { bar: 58, barcodeFont: 18, price: 24, expiry: 17, nameSingle: 26, nameBoth: 22, footerGap: 6, priceGap: 2, expiryGap: 3, barcodeGap: 4 },
+  { bar: 54, barcodeFont: 18, price: 22, expiry: 16, nameSingle: 24, nameBoth: 20, footerGap: 5, priceGap: 2, expiryGap: 3, barcodeGap: 3 }
+]
+
+/** Largest-first multipliers tried on the base price when the name leaves spare room. */
+const PRICE_BOOSTS_SINGLE = [2, 1.85, 1.7, 1.55, 1.4, 1.25, 1.12]
+const PRICE_BOOSTS_MULTI = [1.7, 1.55, 1.4, 1.25, 1.12]
+/** The name may shrink to this fraction of its size when that lets the base price grow. */
+const NAME_GIVE = 0.85
 
 /** Text size as a percentage of the default name and price sizes. */
 export const LABEL_TEXT_SIZE_DEFAULT = 100
@@ -62,13 +76,96 @@ export function saveLabelTextSize(value) {
   else localStorage.setItem(LABEL_TEXT_SIZE_STORAGE_KEY, String(size))
 }
 
-export function formatLabelPrice(price, currency, rtl) {
+export function formatLabelPriceParts(price, currency, rtl) {
   const num = Number(price)
-  if (!Number.isFinite(num)) return ''
+  if (!Number.isFinite(num)) return null
   const dollar = isDollarCurrency(currency)
-  const formatted = dollar ? num.toFixed(2) : Math.round(num).toLocaleString('en-US')
-  if (rtl) return `${dollar ? 'دولار' : 'ل.ل.'}\u200E ${formatted}`
-  return `${formatted} ${dollar ? 'USD' : 'LBP'}`
+  return {
+    amount: dollar ? num.toFixed(2) : Math.round(num).toLocaleString('en-US'),
+    // Same in Arabic and English: the number first, then "$" or "L.L." on its right.
+    word: dollar ? '$' : 'L.L.'
+  }
+}
+
+export function formatLabelPrice(price, currency, rtl) {
+  const parts = formatLabelPriceParts(price, currency, rtl)
+  return parts ? `${parts.amount} ${parts.word}` : ''
+}
+
+/** Compact expiry line for the sticker. `iso` is `YYYY-MM-DD`. */
+export function formatLabelExpiry(iso, rtl) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '').slice(0, 10))
+  if (!match) return ''
+  const date = `${match[3]}/${match[2]}/${match[1]}`
+  return rtl ? `صالح لغاية\u200E ${date}` : `EXP ${date}`
+}
+
+function arabicExpiryParts(text) {
+  const match = /^صالح لغاية\u200E?\s+(\d{2}\/\d{2}\/\d{4})$/.exec(String(text))
+  return match ? { word: 'صالح لغاية', date: match[1] } : null
+}
+
+function rtlRunWidth(ctx, text) {
+  ctx.direction = 'rtl'
+  ctx.textAlign = 'right'
+  return ctx.measureText(text).width
+}
+
+function drawRtlText(ctx, text, left, width, midY) {
+  ctx.direction = 'rtl'
+  ctx.textAlign = 'right'
+  ctx.fillText(text, left + width, midY)
+}
+
+function drawLtrText(ctx, text, left, midY) {
+  ctx.direction = 'ltr'
+  ctx.textAlign = 'left'
+  ctx.fillText(text, left, midY)
+}
+
+/** Expiry pair, centered: the Arabic words on the right and the date to their left. */
+function drawRtlPair(ctx, centerX, midY, ltrText, rtlText) {
+  ctx.textBaseline = 'middle'
+  ctx.direction = 'ltr'
+  ctx.textAlign = 'left'
+  const ltrWidth = ctx.measureText(ltrText).width
+  const rtlWidth = rtlRunWidth(ctx, rtlText)
+  const fontSize = parseFloat(ctx.font) || 16
+  const gap = Math.max(6, Math.round(fontSize * 0.3))
+  const left = Math.round(centerX - (ltrWidth + gap + rtlWidth) / 2)
+  drawLtrText(ctx, ltrText, left, midY)
+  drawRtlText(ctx, rtlText, left + ltrWidth + gap, rtlWidth, midY)
+}
+
+function fitPairSize(ctx, ltrText, rtlText, maxWidth, maxSize) {
+  let size = maxSize
+  for (; size > NAME_MIN_SIZE; size--) {
+    ctx.font = `bold ${size}px ${FONT_FAMILY}`
+    ctx.direction = 'ltr'
+    ctx.textAlign = 'left'
+    const ltrWidth = ctx.measureText(ltrText).width
+    const rtlWidth = rtlRunWidth(ctx, rtlText)
+    if (ltrWidth + rtlWidth + Math.max(6, Math.round(size * 0.3)) <= maxWidth) break
+  }
+  return size
+}
+
+/**
+ * Center a line without relying on textAlign center. With direction rtl, Chromium
+ * shifts that anchor, so Arabic names sit to one side of the barcode.
+ */
+function drawCenteredLine(ctx, text, centerX, midY, rtl) {
+  ctx.textBaseline = 'middle'
+  ctx.direction = rtl ? 'rtl' : 'ltr'
+  ctx.textAlign = 'left'
+  const metrics = ctx.measureText(text)
+  const left = metrics.actualBoundingBoxLeft
+  const right = metrics.actualBoundingBoxRight
+  const anchor =
+    Number.isFinite(left) && Number.isFinite(right)
+      ? centerX - (right - left) / 2
+      : centerX - metrics.width / 2
+  ctx.fillText(text, anchor, midY)
 }
 
 /** A single word wider than the label is split by characters so nothing is ever cut off. */
@@ -131,7 +228,7 @@ function fitNames(ctx, names, maxWidth, maxHeight, maxSize) {
 }
 
 /** Widest whole-dot module that fits, so every bar is an exact number of print dots. */
-function renderBarcode(value) {
+function renderBarcode(value, barHeight, fontSize) {
   const maxWidth = CONTENT_RIGHT - CONTENT_LEFT - BARCODE_QUIET_ZONE * 2
   let canvas = null
   for (const moduleWidth of [3, 2, 1]) {
@@ -139,11 +236,11 @@ function renderBarcode(value) {
     JsBarcode(canvas, value, {
       format: 'CODE128',
       width: moduleWidth,
-      height: BARCODE_BAR_HEIGHT,
+      height: barHeight,
       displayValue: true,
       font: 'Arial',
       fontOptions: 'bold',
-      fontSize: 24,
+      fontSize,
       textMargin: 2,
       margin: 0,
       background: '#ffffff',
@@ -165,15 +262,26 @@ function fitLine(ctx, text, maxWidth, maxSize) {
   return size
 }
 
+function priceList(price, prices) {
+  const fromList = (Array.isArray(prices) ? prices : [])
+    .map((line) => String(line ?? '').trim())
+    .filter(Boolean)
+  if (fromList.length) return fromList
+  const single = String(price ?? '').trim()
+  return single ? [single] : []
+}
+
 /**
- * Draw the label at printer resolution (1 canvas px = 1 dot at 203 dpi). Names, price and barcode
- * form one block centered on the label; names wrap and shrink together until the block fits.
- * @param {{ names: { text: string, rtl: boolean }[], barcode: string, price?: string, textSize?: number }} content
- *   `textSize` is a percentage of the default text size.
+ * Draw the label at printer resolution (1 canvas px = 1 dot at 203 dpi). Names, prices, an
+ * optional expiry line and the barcode form one block centered on the label. A tighter preset
+ * is used when a second price or an expiry date would otherwise shrink the name too far.
+ * @param {{ names: { text: string, rtl: boolean }[], barcode: string, price?: string, prices?: string[], expiry?: string, textSize?: number }} content
+ *   `textSize` is a percentage of the default text size. `prices` prints one line per entry;
+ *   `price` is the single-line form used by the test label.
  * @returns {{ canvas: HTMLCanvasElement, namesShrunk: boolean }} `namesShrunk` when the names had
  *   to go below the requested size, so a larger text size would not change them.
  */
-function renderItemLabel({ names, barcode, price, textSize = getLabelTextSize() }) {
+function renderItemLabel({ names, barcode, price, prices, pricesRtl = false, expiry, expiryRtl = false, textSize = getLabelTextSize() }) {
   const canvas = document.createElement('canvas')
   canvas.width = LABEL_WIDTH
   canvas.height = LABEL_HEIGHT
@@ -185,49 +293,114 @@ function renderItemLabel({ names, barcode, price, textSize = getLabelTextSize() 
   ctx.textBaseline = 'middle'
   const centerX = (CONTENT_LEFT + CONTENT_RIGHT) / 2
   const contentWidth = CONTENT_RIGHT - CONTENT_LEFT
+  const contentHeight = CONTENT_BOTTOM - CONTENT_TOP
   const scale = clampTextSize(textSize) / 100
-
-  const barcodeCanvas = renderBarcode(barcode)
-  ctx.direction = 'ltr'
-  const priceSize = price ? fitLine(ctx, price, contentWidth, Math.round(PRICE_SIZE * scale)) : 0
-  const footerHeight = barcodeCanvas.height + (price ? priceSize + PRICE_BARCODE_GAP : 0)
-
   const visibleNames = names.map((n) => ({ ...n, text: n.text.trim() })).filter((n) => n.text)
-  const nameMaxSize = Math.round((visibleNames.length > 1 ? BILINGUAL_MAX_SIZE : NAME_MAX_SIZE) * scale)
-  const blocks = fitNames(
-    ctx,
-    visibleNames,
-    contentWidth,
-    CONTENT_BOTTOM - CONTENT_TOP - footerHeight - NAME_FOOTER_GAP,
-    nameMaxSize
-  )
-  const namesHeight = blocks.length
-    ? blocks.reduce((sum, b) => sum + b.lineHeight * b.lines.length, 0) +
-      NAME_BLOCK_GAP * (blocks.length - 1) +
-      NAME_FOOTER_GAP
-    : 0
+  const lines = priceList(price, prices)
+  const expiryText = String(expiry ?? '').trim()
 
-  let y = CONTENT_TOP + Math.max(0, (CONTENT_BOTTOM - CONTENT_TOP - namesHeight - footerHeight) / 2)
+  /** Lays the label out for one preset; `boost` enlarges the first (base) price line only. */
+  const compose = (preset, barcodeCanvas, boost = 1) => {
+    const nameMax = Math.max(NAME_MIN_SIZE, Math.round((visibleNames.length > 1 ? preset.nameBoth : preset.nameSingle) * scale))
+    const priceMax = Math.max(NAME_MIN_SIZE, Math.round(preset.price * scale))
+    // The boost is measured from the roomiest preset, so a tighter preset (chosen for a long name
+    // or an expiry line) does not shrink the base price along with it.
+    const basePriceMax = Math.max(priceMax, Math.round(LABEL_PRESETS[0].price * scale * boost))
+    const expiryMax = Math.max(NAME_MIN_SIZE, Math.round(preset.expiry * scale))
+    ctx.direction = 'ltr'
+    const priceLines = lines.map((text, index) => {
+      const max = index === 0 ? basePriceMax : priceMax
+      return { text, size: fitLine(ctx, text, contentWidth, max) }
+    })
+    const arabicExpiry = expiryRtl ? arabicExpiryParts(expiryText) : null
+    const expiryLine = !expiryText
+      ? null
+      : arabicExpiry
+        ? { ...arabicExpiry, size: fitPairSize(ctx, arabicExpiry.date, arabicExpiry.word, contentWidth, expiryMax), rtl: true }
+        : { text: expiryText, size: fitLine(ctx, expiryText, contentWidth, expiryMax), rtl: false }
+    const pricesHeight = priceLines.reduce((sum, line, index) => sum + line.size + (index ? preset.priceGap : 0), 0)
+    const expiryGap = expiryLine && priceLines.length ? preset.expiryGap : 0
+    const barcodeGap = priceLines.length || expiryLine ? preset.barcodeGap : 0
+    const footerHeight =
+      pricesHeight +
+      (expiryLine ? expiryGap + expiryLine.size : 0) +
+      barcodeGap +
+      barcodeCanvas.height
+    const blocks = fitNames(
+      ctx,
+      visibleNames,
+      contentWidth,
+      Math.max(0, contentHeight - footerHeight - (visibleNames.length ? preset.footerGap : 0)),
+      nameMax
+    )
+    const namesHeight = blocks.length
+      ? blocks.reduce((sum, block) => sum + block.lineHeight * block.lines.length, 0) +
+        NAME_BLOCK_GAP * (blocks.length - 1) +
+        preset.footerGap
+      : 0
+    const nameSize = blocks.length ? Math.min(...blocks.map((block) => block.size)) : nameMax
+    const fits = namesHeight + footerHeight <= contentHeight && nameSize >= Math.min(NAME_READABLE, nameMax)
+    return { barcodeCanvas, priceLines, expiryLine, blocks, namesHeight, footerHeight, nameMax, nameSize, preset, fits }
+  }
+
+  let chosen = null
+  for (let i = 0; i < LABEL_PRESETS.length; i++) {
+    const preset = LABEL_PRESETS[i]
+    const barcodeFont = Math.max(16, Math.round(preset.barcodeFont * Math.min(scale, 1)))
+    chosen = compose(preset, renderBarcode(barcode, preset.bar, barcodeFont))
+    if (chosen.fits || i === LABEL_PRESETS.length - 1) break
+  }
+
+  // The base price grows into whatever room the name leaves (more when it is the only price, and
+  // with an expiry line too). A name that is already small gives up at most NAME_GIVE of its size
+  // (never below the readable minimum) so the price can be bigger; a short name gives up nothing.
+  if (chosen.fits && lines.length) {
+    const boosts = lines.length === 1 ? PRICE_BOOSTS_SINGLE : PRICE_BOOSTS_MULTI
+    const minNameSize = Math.min(chosen.nameSize, Math.max(NAME_READABLE, Math.round(chosen.nameSize * NAME_GIVE)))
+    for (const boost of boosts) {
+      const grown = compose(chosen.preset, chosen.barcodeCanvas, boost)
+      if (grown.fits && grown.nameSize >= minNameSize && grown.priceLines[0].size > chosen.priceLines[0].size) {
+        chosen = grown
+        break
+      }
+    }
+  }
+
+  const { barcodeCanvas, priceLines, expiryLine, blocks, namesHeight, footerHeight, nameMax, preset } = chosen
+  let y = CONTENT_TOP + Math.max(0, (contentHeight - namesHeight - footerHeight) / 2)
   for (const block of blocks) {
-    ctx.direction = block.rtl ? 'rtl' : 'ltr'
     ctx.font = `bold ${block.size}px ${FONT_FAMILY}`
     for (const line of block.lines) {
-      ctx.fillText(line, centerX, y + block.lineHeight / 2)
+      drawCenteredLine(ctx, line, centerX, y + block.lineHeight / 2, block.rtl)
       y += block.lineHeight
     }
     y += NAME_BLOCK_GAP
   }
-  if (blocks.length) y += NAME_FOOTER_GAP - NAME_BLOCK_GAP
+  if (blocks.length) y += preset.footerGap - NAME_BLOCK_GAP
 
-  if (price) {
+  priceLines.forEach((line, index) => {
+    if (index) y += preset.priceGap
+    ctx.font = `bold ${line.size}px ${FONT_FAMILY}`
     ctx.direction = 'ltr'
-    ctx.font = `bold ${priceSize}px ${FONT_FAMILY}`
-    ctx.fillText(price, centerX, y + priceSize / 2)
-    y += priceSize + PRICE_BARCODE_GAP
+    ctx.textAlign = 'center'
+    ctx.fillText(line.text, centerX, y + line.size / 2)
+    y += line.size
+  })
+  if (expiryLine) {
+    if (priceLines.length) y += preset.expiryGap
+    ctx.font = `bold ${expiryLine.size}px ${FONT_FAMILY}`
+    if (expiryLine.rtl) drawRtlPair(ctx, centerX, y + expiryLine.size / 2, expiryLine.date, expiryLine.word)
+    else {
+      ctx.direction = 'ltr'
+      ctx.textAlign = 'center'
+      ctx.fillText(expiryLine.text, centerX, y + expiryLine.size / 2)
+    }
+    y += expiryLine.size
   }
+  if (priceLines.length || expiryLine) y += preset.barcodeGap
   ctx.drawImage(barcodeCanvas, Math.floor(centerX - barcodeCanvas.width / 2), Math.round(y))
 
-  return { canvas, namesShrunk: blocks.some((b) => b.size < nameMaxSize) }
+  return { canvas, namesShrunk: blocks.some((block) => block.size < nameMax) }
 }
 
 export function getLabelOffset() {

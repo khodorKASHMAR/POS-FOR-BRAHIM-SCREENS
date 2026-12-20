@@ -125,11 +125,7 @@
       </div>
       <div class="rate-hint">
         <v-icon size="16" class="rate-hint-icon">mdi-information-outline</v-icon>
-        <span class="rate-hint-text">{{ formatSplitHint(hintMultiple5) }}</span>
-      </div>
-      <div class="rate-hint">
-        <v-icon size="16" class="rate-hint-icon">mdi-information-outline</v-icon>
-        <span class="rate-hint-text">{{ formatSplitHint(hintMultiple10) }}</span>
+        <span class="rate-hint-text">{{ formatTotalLbpHint(hintBaseLbp) }}</span>
       </div>
 
       <!-- Actions -->
@@ -297,8 +293,6 @@ function splitRemainingLbp(remaining, dollarMultiple = 1) {
 }
 
 const hintExact = computed(() => splitRemainingLbp(hintBaseLbp.value, 1))
-const hintMultiple5 = computed(() => splitRemainingLbp(hintBaseLbp.value, 5))
-const hintMultiple10 = computed(() => splitRemainingLbp(hintBaseLbp.value, 10))
 
 function syncPaymentToReceipt() {
   const wishVal = Number(payWishInput.value) || 0
@@ -347,6 +341,16 @@ function formatSplitHint({ dollars, lbp }) {
     return `${prefix} \u2066${dollars}\u2069 ${dollarLabel} و \u2066${lbpFormatted}\u2069 ${lbpLabel}`
   }
   return `${prefix} ${dollars} ${dollarLabel} and ${lbpFormatted} ${lbpLabel}`
+}
+
+function formatTotalLbpHint(totalLbpValue) {
+  const lbpFormatted = Math.round(totalLbpValue).toLocaleString('en-US')
+  const lbpLabel = state.lang === 'ar' ? 'ل.ل.' : 'LBP'
+  const prefix = isOverpaid.value ? $t('youShouldReturn') : $t('remainingIs')
+  if (state.lang === 'ar') {
+    return `${prefix} \u2066${lbpFormatted}\u2069 ${lbpLabel}`
+  }
+  return `${prefix} ${lbpFormatted} ${lbpLabel}`
 }
 
 const getCurrencySymbol = () => {

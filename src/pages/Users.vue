@@ -425,6 +425,7 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted, watch, getCurrentInstance } from 'vue'
+import { translateApiError } from '../utils/apiError'
 import { useState } from '../store/state'
 import TopBar from '../components/TopBar.vue'
 import UserMenusDialog from '../components/UserMenusDialog.vue'
@@ -575,7 +576,7 @@ async function fetchUsers() {
       pagination.totalItems = pag.totalItems ?? 0
     }
   } catch (err) {
-    $notification?.(err?.response?.data?.message || $t('errorLoadingUsers'), 'error')
+    $notification?.(translateApiError(err, $t, 'errorLoadingUsers'), 'error')
   } finally {
     loading.value = false
   }
@@ -634,7 +635,7 @@ async function submitForm() {
     userDialog.value = false
     fetchUsers()
   } catch (err) {
-    $notification?.(err?.response?.data?.message || $t('errorSavingUser'), 'error')
+    $notification?.(translateApiError(err, $t, 'errorSavingUser'), 'error')
   } finally {
     saving.value = false
   }
@@ -681,7 +682,7 @@ async function confirmDelete() {
     userToDelete.value = null
     fetchUsers()
   } catch (err) {
-    $notification?.(err?.response?.data?.message || $t('errorDeletingUser'), 'error')
+    $notification?.(translateApiError(err, $t, 'errorDeletingUser'), 'error')
   }
 }
 

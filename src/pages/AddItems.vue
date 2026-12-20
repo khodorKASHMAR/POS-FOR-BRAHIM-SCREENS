@@ -122,6 +122,7 @@
             :item="i"
             :clickable="false"
             :show-actions="true"
+            :show-category="cat === 'all'"
             @edit="handleEditItem(i)"
             @delete="handleDeleteItem(i)"
             @print-label="openLabelDialog(i)"
@@ -196,296 +197,13 @@
       </v-form>
     </v-dialog>
 
-    <!-- Item Dialog -->
-    <v-dialog
+    <ItemEditorDialog
       v-model="itemDialog"
-      content-class="add-items-dialog-responsive add-items-dialog-item aid-overlay"
-      :dir="lang.dir"
-    >
-      <v-form ref="itemFormRef" @submit.prevent="saveItem">
-        <div class="aid-sheet item-dialog-card" :dir="lang.dir">
-          <header class="aid-hero">
-            <div class="aid-hero-main">
-              <span class="aid-hero-badge">
-                <v-icon size="18">mdi-package-variant-closed</v-icon>
-              </span>
-              <div class="aid-hero-text">
-                <h2 class="aid-hero-title">{{ editingItem ? $t('editItem') : $t('addItem') }}</h2>
-              </div>
-            </div>
-          </header>
-
-          <div class="aid-scroll item-dialog-body">
-            <section class="aid-block">
-              <div class="aid-block-label">
-                <span>{{ $t('nameEn') }} / {{ $t('nameAr') }}</span>
-              </div>
-              <div class="aid-fields aid-fields--2">
-                <div class="dialog-field-group">
-                  <div class="dialog-label" :class="{ 'dialog-label-rtl': lang.dir === 'rtl' }">
-                    <span>{{ $t('nameAr') }}</span>
-                    <span class="dialog-label-required">*</span>
-                  </div>
-                  <v-text-field
-                    v-model="itemForm.nameAr"
-                    persistent-placeholder
-                    :placeholder="$t('placeholderNameAr')"
-                    variant="outlined"
-                    density="compact"
-                    :rules="[requiredRule]"
-                    class="dialog-field"
-                  />
-                </div>
-                <div class="dialog-field-group">
-                  <div class="dialog-label" :class="{ 'dialog-label-rtl': lang.dir === 'rtl' }">
-                    <span>{{ $t('nameEn') }}</span>
-                  </div>
-                  <v-text-field
-                    v-model="itemForm.nameEn"
-                    persistent-placeholder
-                    :placeholder="$t('placeholderNameEn')"
-                    variant="outlined"
-                    density="compact"
-                    class="dialog-field"
-                  />
-                </div>
-              </div>
-            </section>
-
-            <section class="aid-block">
-              <div class="aid-block-label">
-                <span>{{ $t('category') }}</span>
-                <span class="dialog-label-required">*</span>
-              </div>
-              <div class="aid-fields aid-fields--stack">
-                <div class="dialog-field-group">
-                  <PosAutocomplete
-                    v-model="itemForm.categoryId"
-                    :placeholder="$t('searchCategory')"
-                    :items="categorySelectOptions"
-                    item-title="name"
-                    item-value="id"
-                    :required="true"
-                    :hide-details="false"
-                    :error-message="categorySelectError"
-                    :no-data-text="$t('noAutocompleteResults')"
-                    clearable
-                    class="dialog-field"
-                    @update:search="onCategorySelectSearch"
-                  />
-                </div>
-              </div>
-            </section>
-
-            <section class="aid-block">
-              <div class="aid-block-label">
-                <span>{{ $t('barcode') }}</span>
-              </div>
-              <div class="dialog-field-group">
-                <div class="barcode-row">
-                  <v-text-field
-                    v-model="itemForm.barcode"
-                    persistent-placeholder
-                    :placeholder="$t('placeholderBarcode')"
-                    variant="outlined"
-                    density="compact"
-                    :rules="[requiredRule]"
-                    :disabled="barcodeFieldDisabled"
-                    class="dialog-field barcode-field"
-                  />
-                  <div class="barcode-icons-container" :class="lang.dir === 'rtl' ? 'barcode-icons-rtl' : 'barcode-icons-ltr'">
-                    <div class="group action-tooltip-wrapper">
-                      <button type="button" class="action-btn" @click="openBarcodeListenDialog">
-                        <v-icon size="small" class="action-icon">mdi-barcode-scan</v-icon>
-                      </button>
-                      <div class="action-tooltip">{{ $t('scanBarcode') }}</div>
-                    </div>
-                    <div class="group action-tooltip-wrapper">
-                      <button type="button" class="action-btn" @click="handleGenerateBarcode">
-                        <v-icon size="small" class="action-icon">mdi-barcode</v-icon>
-                      </button>
-                      <div class="action-tooltip">{{ $t('generateBarcode') }}</div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <div class="aid-duo">
-              <section class="aid-block aid-block--fill">
-                <div class="aid-block-label">
-                  <span>{{ $t('buyingPrice') }} / {{ $t('sellingPrice') }}</span>
-                </div>
-                <div class="price-blocks">
-                  <div class="price-block">
-                    <div class="dialog-label" :class="{ 'dialog-label-rtl': lang.dir === 'rtl' }">
-                      <span>{{ $t('buyingRate') }}</span>
-                      <span class="dialog-label-required">*</span>
-                    </div>
-                    <v-text-field
-                      v-model.number="itemForm.buyingRate"
-                      type="number"
-                      persistent-placeholder
-                      :placeholder="$t('placeholderBuyingRate')"
-                      variant="outlined"
-                      density="compact"
-                      :rules="[requiredRule]"
-                      class="dialog-field price-field-no-arrows"
-                    />
-                  </div>
-                  <div class="price-block">
-                    <div class="dialog-label" :class="{ 'dialog-label-rtl': lang.dir === 'rtl' }">
-                      <span>{{ $t('buyingPrice') }}</span>
-                      <span class="dialog-label-required">*</span>
-                    </div>
-                    <div class="price-control">
-                      <div class="price-input-wrapper">
-                        <input
-                          :value="getBuyingPriceDisplayValue()"
-                          type="number"
-                          :step="isBuyingDollar ? 0.01 : 1"
-                          :placeholder="$t('placeholderBuyingPrice')"
-                          :class="['price-input-field', { 'price-input-error': buyingPriceError }]"
-                          @input="onBuyingPriceInput($event.target.value)"
-                          @blur="validateBuyingPrice"
-                          min="0"
-                        />
-                        <div v-if="buyingPriceError" class="price-input-error-message">
-                          {{ $t('priceMustBeGreaterThanZero') }}
-                        </div>
-                      </div>
-                      <button type="button" class="price-unit-btn" @click="toggleBuyingCurrency">
-                        {{ isBuyingDollar ? '$' : 'LBP' }}
-                      </button>
-                    </div>
-                  </div>
-                  <div class="price-block">
-                    <div class="dialog-label" :class="{ 'dialog-label-rtl': lang.dir === 'rtl' }">
-                      <span>{{ $t('sellingPrice') }}</span>
-                      <span class="dialog-label-required">*</span>
-                    </div>
-                    <div class="price-control">
-                      <div class="price-input-wrapper">
-                        <input
-                          :value="getSellingPriceDisplayValue()"
-                          type="number"
-                          :step="isSellingDollar ? 0.01 : 1"
-                          :placeholder="$t('placeholderSellingPrice')"
-                          :class="['price-input-field', { 'price-input-error': sellingPriceError }]"
-                          @input="onSellingPriceInput($event.target.value)"
-                          @blur="validateSellingPrice"
-                          min="0"
-                        />
-                        <div v-if="sellingPriceError" class="price-input-error-message">
-                          {{ $t('priceMustBeGreaterThanZero') }}
-                        </div>
-                      </div>
-                      <button type="button" class="price-unit-btn" @click="toggleSellingCurrency">
-                        {{ isSellingDollar ? '$' : 'LBP' }}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </section>
-
-              <section class="aid-block aid-block--fill aid-block--photo">
-                <div class="aid-block-label">
-                  <span>{{ $t('image') }}</span>
-                </div>
-                <input
-                  ref="itemImageInputRef"
-                  type="file"
-                  accept="image/*"
-                  class="hidden-file-input"
-                  @change="onItemImageFileChange"
-                />
-                <div
-                  class="image-upload-zone"
-                  :class="{ 'has-image': !!itemImagePreview }"
-                  @click="triggerItemImagePick"
-                >
-                  <template v-if="itemImagePreview">
-                    <v-img
-                      :src="itemImagePreview"
-                      cover
-                      class="image-upload-preview"
-                      @click.stop="openImagePreview"
-                    />
-                    <div class="image-zone-actions">
-                      <div class="group action-tooltip-wrapper">
-                        <button type="button" class="action-btn edit-btn" @click.stop="triggerItemImagePick">
-                          <svg class="action-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                          </svg>
-                        </button>
-                        <div class="action-tooltip">{{ $t('replace') }}</div>
-                      </div>
-                      <div class="group action-tooltip-wrapper">
-                        <button type="button" class="action-btn delete-btn" @click.stop="removeItemImage">
-                          <svg class="action-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                          </svg>
-                        </button>
-                        <div class="action-tooltip">{{ $t('remove') }}</div>
-                      </div>
-                    </div>
-                  </template>
-                  <template v-else>
-                    <div class="image-upload-icon">
-                      <v-icon size="large" color="primary">mdi-camera</v-icon>
-                    </div>
-                    <span class="image-upload-text">{{ $t('placeholderChoosePhoto') }}</span>
-                  </template>
-                </div>
-              </section>
-            </div>
-          </div>
-
-          <footer class="aid-bar">
-            <button type="button" class="dialog-action-btn dialog-cancel-btn" @click.stop="closeItemDialog">
-              {{ $t('cancel') }}
-            </button>
-            <button type="button" class="dialog-action-btn dialog-save-btn" @click.stop="saveItem">
-              {{ editingItem ? $t('update') : $t('save') }}
-            </button>
-          </footer>
-        </div>
-      </v-form>
-    </v-dialog>
-
-    <HardwareBarcodeListenDialog
-      v-model="barcodeListenDialog"
-      @scanned="applyScannedBarcode"
+      :item="editingItem"
+      :categories="categories"
+      mode="catalog"
+      @saved="onItemSaved"
     />
-
-    <!-- Image Preview Modal -->
-    <v-dialog v-model="imagePreviewDialog" max-width="90vw" content-class="image-preview-modal">
-      <div class="image-preview-wrapper">
-        <button type="button" class="image-preview-close" @click="imagePreviewDialog = false">
-          <v-icon>mdi-close</v-icon>
-        </button>
-        <v-img
-          v-if="itemImagePreview"
-          :src="itemImagePreview"
-          contain
-          max-height="90vh"
-          class="image-preview-full"
-        />
-      </div>
-    </v-dialog>
-
-    <!-- Image Cropper Dialog -->
-    <v-dialog v-model="cropperDialog" :max-width="cropperDialogMaxWidth" persistent content-class="cropper-dialog-content" :dir="lang.dir">
-      <ImageCropper
-        v-if="imageToCrop"
-        :image-src="imageToCrop"
-        :dir="lang.dir"
-        output-type="blob"
-        :output-quality="0.9"
-        @confirm="onCropComplete"
-        @cancel="onCropCancel"
-      />
-    </v-dialog>
 
     <ConfirmDialog
       v-model="deleteConfirm.open"
@@ -510,28 +228,24 @@
 <script>
 import { useState } from '../store/state'
 import { computed, ref, onMounted, onUnmounted, watch, getCurrentInstance } from 'vue'
+import { translateApiError } from '../utils/apiError'
 import CategoryService from '../services/CategoryService'
 import ItemService from '../services/ItemService'
 import HomeItemCard from '../components/HomeItemCard.vue'
 import TopBar from '../components/TopBar.vue'
-import ImageCropper from '../components/ImageCropper.vue'
-import PosAutocomplete from '../components/PosAutocomplete.vue'
-import HardwareBarcodeListenDialog from '../components/HardwareBarcodeListenDialog.vue'
+import ItemEditorDialog from '../components/ItemEditorDialog.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import ItemLabelDialog from '../components/ItemLabelDialog.vue'
 import { keepScrollAnchor, useInfiniteScroll } from '../composables/useInfiniteScroll'
 import { useItemsPager } from '../composables/useItemsPager'
-import { CurrencyEnum } from '../constants/enums'
-import { displayCatalogPrice, isDollarCurrency, roundForCurrency } from '../constants/currency'
+import { displayCatalogPrice } from '../constants/currency'
 
 export default {
   name: 'AddItems',
   components: {
     HomeItemCard,
     TopBar,
-    ImageCropper,
-    PosAutocomplete,
-    HardwareBarcodeListenDialog,
+    ItemEditorDialog,
     ConfirmDialog,
     ItemLabelDialog
   },
@@ -553,67 +267,16 @@ export default {
     const gridRef = ref(null)
     const categoryDialog = ref(false)
     const itemDialog = ref(false)
-    const barcodeListenDialog = ref(false)
-    const barcodeFieldDisabled = ref(false)
     const editingCategory = ref(null)
     const editingItem = ref(null)
     const categories = computed(() => state.categories)
-    const categorySearch = ref('')
-
-    const emptyItemForm = () => ({
-      nameAr: '',
-      nameEn: '',
-      buyingPrice: 0,
-      buyingCurrency: CurrencyEnum.DOLLAR,
-      buyingRate: null,
-      sellingPrice: 0,
-      sellingCurrency: CurrencyEnum.DOLLAR,
-      barcode: '',
-      categoryId: null,
-      image: null
-    })
 
     const categoryForm = ref({
       nameAr: '',
       nameEn: ''
     })
 
-    const itemForm = ref(emptyItemForm())
     const categoryFormRef = ref(null)
-    const itemFormRef = ref(null)
-
-    const itemImagePreview = ref(null)
-    const itemImageFile = ref(null)
-    const itemImageInputRef = ref(null)
-    const imagePreviewDialog = ref(false)
-    const buyingPriceError = ref(false)
-    const sellingPriceError = ref(false)
-    const categorySelectError = ref('')
-
-    const cropperDialog = ref(false)
-    const imageToCrop = ref(null)
-    const viewportWidth = ref(0)
-    const updateViewportWidth = () => {
-      if (typeof window === 'undefined') return
-      viewportWidth.value = window.innerWidth
-    }
-    const cropperDialogMaxWidth = computed(() => (
-      viewportWidth.value >= 1700 ? '900px' : '600px'
-    ))
-
-    const categorySelectOptions = computed(() => {
-      const q = (categorySearch.value || '').trim().toLowerCase()
-      return (state.categories || [])
-        .map((category) => ({
-          id: category.id,
-          name: lang.value.lang === 'ar' ? category.nameAr : category.nameEn
-        }))
-        .filter((c) => !q || (c.name || '').toLowerCase().includes(q))
-    })
-
-    const onCategorySelectSearch = (query) => {
-      categorySearch.value = query || ''
-    }
 
     const {
       items: filtered,
@@ -625,7 +288,10 @@ export default {
       loadPrevious,
       upsertItem,
       removeItem
-    } = useItemsPager({ applyChange: (mutate) => keepScrollAnchor(gridRef.value, mutate) })
+    } = useItemsPager({
+      inStockOnly: false,
+      applyChange: (mutate) => keepScrollAnchor(gridRef.value, mutate)
+    })
 
     const reloadItems = () => reload({ categoryId: cat.value, query: search.value })
 
@@ -652,9 +318,6 @@ export default {
       reloadItems()
     })
 
-    const isBuyingDollar = computed(() => isDollarCurrency(itemForm.value.buyingCurrency))
-    const isSellingDollar = computed(() => isDollarCurrency(itemForm.value.sellingCurrency))
-
     const price = (i) => displayCatalogPrice(
       i?.sellingPrice,
       i?.sellingCurrency,
@@ -669,110 +332,6 @@ export default {
       return true
     }
 
-    const pricePositiveRule = (value) => {
-      if (value === null || value === undefined || value === '') return $t('priceMustBeGreaterThanZero')
-      const num = Number(value)
-      if (isNaN(num) || num <= 0) return $t('priceMustBeGreaterThanZero')
-      return true
-    }
-
-    function getBuyingPriceDisplayValue() {
-      const value = itemForm.value.buyingPrice
-      if (value == null || value === '') return value
-      return roundForCurrency(value, itemForm.value.buyingCurrency)
-    }
-
-    function getSellingPriceDisplayValue() {
-      const value = itemForm.value.sellingPrice
-      if (value == null || value === '') return value
-      return roundForCurrency(value, itemForm.value.sellingCurrency)
-    }
-
-    const onBuyingPriceInput = (val) => {
-      buyingPriceError.value = false
-      const value = parseFloat(val)
-      if (isNaN(value)) {
-        itemForm.value.buyingPrice = 0
-        return
-      }
-      itemForm.value.buyingPrice = value
-    }
-
-    const validateBuyingPrice = () => {
-      const displayValue = getBuyingPriceDisplayValue()
-      if (pricePositiveRule(displayValue) !== true) {
-        buyingPriceError.value = true
-        return false
-      }
-      buyingPriceError.value = false
-      if (itemForm.value.buyingPrice == null || isNaN(itemForm.value.buyingPrice)) {
-        itemForm.value.buyingPrice = 0
-        return true
-      }
-      itemForm.value.buyingPrice = roundForCurrency(itemForm.value.buyingPrice, itemForm.value.buyingCurrency)
-      return true
-    }
-
-    const onSellingPriceInput = (val) => {
-      sellingPriceError.value = false
-      const value = parseFloat(val)
-      if (isNaN(value)) {
-        itemForm.value.sellingPrice = 0
-        return
-      }
-      itemForm.value.sellingPrice = value
-    }
-
-    const validateSellingPrice = () => {
-      const displayValue = getSellingPriceDisplayValue()
-      if (pricePositiveRule(displayValue) !== true) {
-        sellingPriceError.value = true
-        return false
-      }
-      sellingPriceError.value = false
-      if (itemForm.value.sellingPrice == null || isNaN(itemForm.value.sellingPrice)) {
-        itemForm.value.sellingPrice = 0
-        return true
-      }
-      itemForm.value.sellingPrice = roundForCurrency(itemForm.value.sellingPrice, itemForm.value.sellingCurrency)
-      return true
-    }
-
-    const convertAmountCurrency = (amount, from, to, rate) => {
-      const n = Number(amount) || 0
-      const r = Number(rate) > 0 ? Number(rate) : 1
-      if (from === to) return roundForCurrency(n, to)
-      if (from === CurrencyEnum.DOLLAR && to === CurrencyEnum.LBP) {
-        return roundForCurrency(n * r, CurrencyEnum.LBP)
-      }
-      if (from === CurrencyEnum.LBP && to === CurrencyEnum.DOLLAR) {
-        return roundForCurrency(n / r, CurrencyEnum.DOLLAR)
-      }
-      return roundForCurrency(n, to)
-    }
-
-    const toggleBuyingCurrency = () => {
-      const rate = itemForm.value.buyingRate || state.exchangeRate || 1
-      const from = itemForm.value.buyingCurrency
-      const to = from === CurrencyEnum.DOLLAR ? CurrencyEnum.LBP : CurrencyEnum.DOLLAR
-      itemForm.value.buyingPrice = convertAmountCurrency(itemForm.value.buyingPrice, from, to, rate)
-      itemForm.value.buyingCurrency = to
-    }
-
-    const toggleSellingCurrency = () => {
-      const rate = itemForm.value.buyingRate || state.exchangeRate || 1
-      const from = itemForm.value.sellingCurrency
-      const to = from === CurrencyEnum.DOLLAR ? CurrencyEnum.LBP : CurrencyEnum.DOLLAR
-      itemForm.value.sellingPrice = convertAmountCurrency(itemForm.value.sellingPrice, from, to, rate)
-      itemForm.value.sellingCurrency = to
-    }
-
-    const resolveCurrency = (value, legacyIsDollar) => {
-      if (value != null && value !== '') return Number(value)
-      if (legacyIsDollar === false) return CurrencyEnum.LBP
-      return CurrencyEnum.DOLLAR
-    }
-
     const handleEditItem = async (item) => {
       try {
         const response = await ItemService.getItemById(item.id)
@@ -783,7 +342,7 @@ export default {
           openItemDialog(item)
         }
       } catch (err) {
-        $notification(err?.response?.data?.message || $t('errorLoadingItem'), 'error')
+        $notification(translateApiError(err, $t, 'errorLoadingItem'), 'error')
       }
     }
 
@@ -823,94 +382,6 @@ export default {
         }
       } finally {
         deleteConfirm.value = { open: false, kind, target: null, loading: false }
-      }
-    }
-
-    const triggerItemImagePick = () => {
-      itemImageInputRef.value?.click()
-    }
-
-    const onItemImageFileChange = async (e) => {
-      const input = e?.target
-      const file = input?.files?.[0]
-      if (!file) return
-
-      if (imageToCrop.value?.startsWith?.('blob:')) {
-        URL.revokeObjectURL(imageToCrop.value)
-      }
-
-      try {
-        imageToCrop.value = URL.createObjectURL(file)
-        cropperDialog.value = true
-      } catch (err) {
-        console.error('Error loading image for cropping:', err)
-      }
-
-      if (input) input.value = ''
-    }
-
-    const onCropComplete = (croppedBlob) => {
-      if (itemImagePreview.value?.startsWith?.('blob:')) {
-        URL.revokeObjectURL(itemImagePreview.value)
-      }
-
-      itemImageFile.value = croppedBlob
-      itemImagePreview.value = URL.createObjectURL(croppedBlob)
-
-      if (imageToCrop.value?.startsWith?.('blob:')) {
-        URL.revokeObjectURL(imageToCrop.value)
-      }
-      imageToCrop.value = null
-      cropperDialog.value = false
-    }
-
-    const onCropCancel = () => {
-      if (imageToCrop.value?.startsWith?.('blob:')) {
-        URL.revokeObjectURL(imageToCrop.value)
-      }
-      imageToCrop.value = null
-      cropperDialog.value = false
-    }
-
-    const removeItemImage = () => {
-      if (itemImagePreview.value?.startsWith?.('blob:')) {
-        URL.revokeObjectURL(itemImagePreview.value)
-      }
-      itemForm.value.image = null
-      itemImagePreview.value = null
-      itemImageFile.value = null
-      const input = itemImageInputRef.value
-      if (input) input.value = ''
-    }
-
-    const handleGenerateBarcode = async () => {
-      try {
-        const response = await ItemService.generateBarcode()
-        const barcode = response?.data?.data?.barcode
-        if (barcode) {
-          itemForm.value.barcode = barcode
-          barcodeFieldDisabled.value = true
-          $notification($t('barcodeGeneratedSuccessfully'), 'success')
-        }
-      } catch (err) {
-        $notification(err?.response?.data?.message || $t('errorGeneratingBarcode'), 'error')
-      }
-    }
-
-    const openBarcodeListenDialog = () => {
-      barcodeListenDialog.value = true
-    }
-
-    const applyScannedBarcode = (code) => {
-      if (!code) return
-      itemForm.value.barcode = code
-      barcodeFieldDisabled.value = true
-      $notification($t('barcodeCaptured'), 'success')
-    }
-
-    const openImagePreview = () => {
-      if (itemImagePreview.value) {
-        imagePreviewDialog.value = true
       }
     }
 
@@ -969,7 +440,7 @@ export default {
           $notification($t('categorySaveFailed'), 'error')
         }
       } catch (error) {
-        $notification(error?.response?.data?.message || $t('errorSavingCategory'), 'error')
+        $notification(translateApiError(error, $t, 'errorSavingCategory'), 'error')
       }
     }
 
@@ -986,117 +457,30 @@ export default {
           $notification($t('categoryDeleteFailed'), 'error')
         }
       } catch (error) {
-        $notification(error?.response?.data?.message || $t('errorDeletingCategory'), 'error')
+        $notification(translateApiError(error, $t, 'errorDeletingCategory'), 'error')
       }
     }
 
     const openItemDialog = (item = null) => {
-      barcodeFieldDisabled.value = false
       editingItem.value = item
-      categorySearch.value = ''
-      const rate = state.exchangeRate ?? 15000
-      if (item) {
-        itemForm.value = {
-          nameAr: item.nameAr ?? '',
-          nameEn: item.nameEn ?? '',
-          buyingPrice: Number(item.buyingPrice ?? 0),
-          buyingCurrency: resolveCurrency(item.buyingCurrency, item.isBuyingPriceDollar),
-          buyingRate: Number(item.buyingRate ?? item.buyingDollarRate ?? rate),
-          sellingPrice: Number(item.sellingPrice ?? 0),
-          sellingCurrency: resolveCurrency(item.sellingCurrency, item.isSellingPriceDollar),
-          barcode: item.barcode ?? '',
-          categoryId: item.categoryId ?? null,
-          image: item.image ?? null
-        }
-        itemImagePreview.value = item.image
-          ? (item.image.startsWith('data:') ? item.image : `data:image/jpeg;base64,${item.image}`)
-          : null
-        itemImageFile.value = null
-        if (itemImageInputRef.value) itemImageInputRef.value.value = ''
-      } else {
-        const currency = state.currency === 'LBP' ? CurrencyEnum.LBP : CurrencyEnum.DOLLAR
-        itemForm.value = {
-          ...emptyItemForm(),
-          buyingRate: rate,
-          buyingCurrency: currency,
-          sellingCurrency: currency
-        }
-        itemImagePreview.value = null
-        itemImageFile.value = null
-        if (itemImageInputRef.value) itemImageInputRef.value.value = ''
-      }
-      buyingPriceError.value = false
-      sellingPriceError.value = false
-      categorySelectError.value = ''
       itemDialog.value = true
     }
 
-    const closeItemDialog = () => {
-      itemDialog.value = false
-      barcodeListenDialog.value = false
-      editingItem.value = null
-      categorySelectError.value = ''
-      categorySearch.value = ''
-      itemForm.value = emptyItemForm()
-      itemImagePreview.value = null
-      itemImageFile.value = null
-      buyingPriceError.value = false
-      sellingPriceError.value = false
-      if (itemImageInputRef.value) itemImageInputRef.value.value = ''
-    }
-
-    const saveItem = async () => {
-      categorySelectError.value = itemForm.value.categoryId ? '' : ($t('category') + ' *')
-
-      const buyingPriceValid = validateBuyingPrice()
-      const sellingPriceValid = validateSellingPrice()
-
-      const { valid } = await itemFormRef.value?.validate() ?? { valid: false }
-      if (!valid || !buyingPriceValid || !sellingPriceValid || categorySelectError.value) return
-
-      try {
-        const payload = {
-          nameAr: itemForm.value.nameAr,
-          nameEn: itemForm.value.nameEn,
-          barcode: itemForm.value.barcode,
-          categoryId: itemForm.value.categoryId,
-          buyingPrice: itemForm.value.buyingPrice,
-          buyingCurrency: itemForm.value.buyingCurrency,
-          buyingRate: itemForm.value.buyingRate,
-          sellingPrice: itemForm.value.sellingPrice,
-          sellingCurrency: itemForm.value.sellingCurrency
-        }
-
-        const imageFile = itemImageFile.value || null
-        const previousId = editingItem.value?.id
-        let response
-        if (editingItem.value) {
-          response = await ItemService.updateItem(editingItem.value.id, payload, imageFile)
+    const onItemSaved = ({ item }) => {
+      const previousId = editingItem.value?.id
+      const wasEdit = !!editingItem.value
+      if (item?.id) {
+        const inSelectedCategory = cat.value === 'all' || String(item.categoryId) === String(cat.value)
+        if (inSelectedCategory) {
+          upsertItem(item, previousId)
         } else {
-          response = await ItemService.createItem(payload, imageFile)
+          if (previousId) removeItem(previousId)
+          removeItem(item.id)
         }
-
-        if (response?.data?.success) {
-          const wasEdit = !!editingItem.value
-          const data = response.data.data
-          if (data?.id) {
-            const inSelectedCategory = cat.value === 'all' || String(data.categoryId) === String(cat.value)
-            if (inSelectedCategory) {
-              upsertItem(data, previousId)
-            } else {
-              if (previousId) removeItem(previousId)
-              removeItem(data.id)
-            }
-          }
-
-          closeItemDialog()
-          $notification(wasEdit ? $t('itemUpdated') : $t('itemCreated'), 'success')
-        } else {
-          $notification($t('itemSaveFailed'), 'error')
-        }
-      } catch (error) {
-        $notification(error?.response?.data?.message || $t('errorSavingItem'), 'error')
       }
+      itemDialog.value = false
+      editingItem.value = null
+      $notification(wasEdit ? $t('itemUpdated') : $t('itemCreated'), 'success')
     }
 
     const deleteItem = async (itemId) => {
@@ -1109,7 +493,7 @@ export default {
           $notification($t('itemDeleteFailed'), 'error')
         }
       } catch (error) {
-        $notification(error?.response?.data?.message || $t('errorDeletingItem'), 'error')
+        $notification(translateApiError(error, $t, 'errorDeletingItem'), 'error')
       }
     }
 
@@ -1127,10 +511,6 @@ export default {
 
     onMounted(() => {
       document.documentElement.setAttribute('dir', lang.value.dir)
-      updateViewportWidth()
-      if (typeof window !== 'undefined') {
-        window.addEventListener('resize', updateViewportWidth)
-      }
       if (categoriesContainerRef.value) {
         const handleWheel = (e) => {
           if (categoriesContainerRef.value.scrollWidth > categoriesContainerRef.value.clientWidth) {
@@ -1148,11 +528,12 @@ export default {
       document.documentElement.setAttribute('dir', lang.value.dir)
     })
 
+    watch(itemDialog, (open) => {
+      if (!open) editingItem.value = null
+    })
+
     onUnmounted(() => {
       clearTimeout(searchTimer)
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('resize', updateViewportWidth)
-      }
       if (categoriesContainerRef.value && categoriesContainerRef.value._wheelHandler) {
         categoriesContainerRef.value.removeEventListener('wheel', categoriesContainerRef.value._wheelHandler)
       }
@@ -1160,9 +541,6 @@ export default {
 
     return {
       lang,
-      categorySelectOptions,
-      categorySelectError,
-      onCategorySelectSearch,
       cat,
       search,
       categoriesContainerRef,
@@ -1174,28 +552,11 @@ export default {
       itemsLoading,
       categoryDialog,
       itemDialog,
-      barcodeListenDialog,
-      barcodeFieldDisabled,
       editingCategory,
       editingItem,
       categoryForm,
-      itemForm,
       categoryFormRef,
-      itemFormRef,
       requiredRule,
-      pricePositiveRule,
-      getBuyingPriceDisplayValue,
-      getSellingPriceDisplayValue,
-      onBuyingPriceInput,
-      validateBuyingPrice,
-      onSellingPriceInput,
-      validateSellingPrice,
-      buyingPriceError,
-      sellingPriceError,
-      isBuyingDollar,
-      isSellingDollar,
-      toggleBuyingCurrency,
-      toggleSellingCurrency,
       handleEditItem,
       handleDeleteItem,
       labelDialog,
@@ -1212,24 +573,8 @@ export default {
       saveCategory,
       deleteCategory,
       openItemDialog,
-      closeItemDialog,
-      saveItem,
+      onItemSaved,
       deleteItem,
-      itemImagePreview,
-      itemImageInputRef,
-      triggerItemImagePick,
-      onItemImageFileChange,
-      removeItemImage,
-      handleGenerateBarcode,
-      openBarcodeListenDialog,
-      applyScannedBarcode,
-      imagePreviewDialog,
-      openImagePreview,
-      cropperDialog,
-      cropperDialogMaxWidth,
-      imageToCrop,
-      onCropComplete,
-      onCropCancel
     }
   }
 }
@@ -2532,5 +1877,110 @@ export default {
   background: transparent !important;
   color: #ffffff !important;
   padding: 0 !important;
+}
+
+.aid-identity-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(140px, 0.9fr) 88px;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.image-upload-zone--thumb {
+  min-height: 72px !important;
+  max-height: 72px;
+  width: 72px;
+  padding: 0.35rem !important;
+  border-radius: 12px !important;
+}
+
+.image-upload-zone--thumb .image-upload-preview {
+  border-radius: 8px;
+}
+
+@media (max-width: 700px) {
+  .aid-identity-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .image-upload-zone--thumb {
+    width: 100%;
+    max-height: 96px;
+  }
+}
+
+.stock-inline-block {
+  margin-top: 0.35rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(25, 119, 131, 0.12);
+}
+
+.stock-inline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.stock-add-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border: 1px solid rgba(25, 119, 131, 0.2);
+  background: #eef8f9;
+  color: #197783;
+  border-radius: 999px;
+  padding: 0.25rem 0.7rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.opening-stock-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.65rem;
+  margin-top: 0.55rem;
+}
+
+.opening-stock-actions {
+  display: flex;
+  align-items: end;
+}
+
+.stock-inline-empty {
+  margin-top: 0.55rem;
+  padding: 0.75rem;
+  border-radius: 10px;
+  background: #f6fafb;
+  color: #5f7a7e;
+  font-size: 0.84rem;
+  text-align: center;
+}
+
+.stock-inline-list {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+}
+
+.stock-inline-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.55rem 0.7rem;
+  border-radius: 10px;
+  border: 1px solid rgba(25, 119, 131, 0.12);
+  background: #f8fbfc;
+}
+
+.stock-inline-row strong {
+  display: block;
+  font-size: 0.86rem;
+}
+
+.stock-inline-row small {
+  color: #5f7a7e;
 }
 </style>

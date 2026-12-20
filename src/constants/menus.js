@@ -5,6 +5,7 @@ export const MENUS = {
   'cash-drawer': { code: 'cash-drawer', path: '/cash-drawer', labelKey: 'cashDrawer', icon: 'mdi-cash-register', section: 'main' },
   returns: { code: 'returns', path: '/returns', labelKey: 'returns', icon: 'mdi-cash-refund', section: 'main' },
   'add-items': { code: 'add-items', path: '/add-items', labelKey: 'addItems', icon: 'mdi-shield-account', section: 'admin' },
+  'stock-intake': { code: 'stock-intake', path: '/stock-intake', labelKey: 'stockIntake', icon: 'mdi-truck-delivery-outline', section: 'admin' },
   users: { code: 'users', path: '/users', labelKey: 'users', icon: 'mdi-account-group', section: 'admin' },
   'currency-rate': { code: 'currency-rate', path: '/currency-rate', labelKey: 'dollarRate', icon: 'mdi-currency-usd', section: 'admin' },
   'print-templates': { code: 'print-templates', path: '/print-templates', labelKey: 'printTemplates', icon: 'mdi-printer-pos', section: 'admin' },
