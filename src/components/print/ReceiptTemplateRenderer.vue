@@ -238,10 +238,18 @@ const receiptBarcodeValue = computed(() => {
   return raw != null && String(raw).trim() ? String(raw).trim() : ''
 })
 
-/** Hyphen-free UUID when possible: 32 symbols fit 80mm at one printer dot per bar. */
+/**
+ * A UUID as hex needs 32 CODE128-B symbols (~387 modules), which only fits 80mm at 1 printer dot
+ * per module (0.125mm): too thin for most scanners. The same 128 bits as a 40-digit decimal use
+ * CODE128-C (2 digits per symbol, ~255 modules), so every module can be 2 dots wide.
+ * The backend (parseReceiptCode) accepts this 40-digit form as well as the UUID/hex forms.
+ */
 function barcodePayload(value) {
   const compact = String(value).replace(/-/g, '')
-  return /^[0-9a-fA-F]{32}$/.test(compact) ? compact.toLowerCase() : String(value)
+  if (/^[0-9a-fA-F]{32}$/.test(compact)) {
+    return BigInt('0x' + compact).toString().padStart(40, '0')
+  }
+  return String(value)
 }
 
 function drawReceiptBarcode(el, value) {
@@ -251,11 +259,13 @@ function drawReceiptBarcode(el, value) {
   // requestAnimationFrame never fires while the window is hidden/throttled, which left an empty canvas.
   try {
     JsBarcode(el, payload, {
-      format: 'CODE128',
-      width: 1,
+      // Numeric payload -> CODE128C; anything else falls back to auto mode.
+      format: /^\d+$/.test(payload) && payload.length % 2 === 0 ? 'CODE128C' : 'CODE128',
+      // 2 printer dots per module (0.25mm): 255 modules * 2 + margins = ~530 dots, within 80mm.
+      width: /^\d{40}$/.test(payload) ? 2 : 1,
       height: 92,
       displayValue: false,
-      margin: 14,
+      margin: 10,
       marginTop: 6,
       marginBottom: 2,
       background: '#ffffff',
