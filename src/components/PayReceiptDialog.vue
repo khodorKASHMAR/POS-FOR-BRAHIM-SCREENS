@@ -28,7 +28,13 @@
       <div class="order-summary elevation-1">
         <div class="summary-row total-row">
           <span class="summary-label">{{ $t('total') }}</span>
-          <span class="summary-value">{{ formatPrice(receipt.total) }}</span>
+          <div class="summary-amounts">
+            <span class="summary-value">{{ formatPrice(receipt.total) }}</span>
+            <template v-if="totalSecondary">
+              <span class="summary-divider" aria-hidden="true" />
+              <bdi class="summary-secondary">{{ totalSecondary }}</bdi>
+            </template>
+          </div>
         </div>
       </div>
 
@@ -353,6 +359,17 @@ function formatTotalLbpHint(totalLbpValue) {
   return `${prefix} ${lbpFormatted} ${lbpLabel}`
 }
 
+/** Total in the other currency (USD when the receipt is LBP, and vice versa). */
+const totalSecondary = computed(() => {
+  const total = Number(props.receipt.total)
+  const rate = Number(state.exchangeRate)
+  if (!Number.isFinite(total) || total <= 0 || !(rate > 0)) return ''
+  if (isDollarCurrency(receiptCurrency())) {
+    return `${Math.round(total * rate).toLocaleString('en-US')} ${state.lang === 'ar' ? 'ل.ل.' : 'LBP'}`
+  }
+  return `$${(total / rate).toFixed(2)}`
+})
+
 const getCurrencySymbol = () => {
   if (isDollarCurrency(receiptCurrency())) {
     return state.lang === 'ar' ? 'دولار' : 'USD'
@@ -531,6 +548,38 @@ const updateReceiptDiscount = (event) => {
   font-weight: 600;
   color: #ffffff;
   text-align: start;
+}
+
+/* Fixed visual order in both languages: LBP | USD */
+.summary-amounts {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  direction: ltr;
+}
+
+.summary-divider {
+  flex-shrink: 0;
+  width: 1.5px;
+  height: 1.25rem;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.summary-secondary {
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.85);
+  white-space: nowrap;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.summary-amounts .summary-value {
+  line-height: 1;
 }
 
 .summary-value {

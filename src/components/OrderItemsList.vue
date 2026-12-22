@@ -146,7 +146,13 @@
     <div class="order-summary">
       <div class="summary-row total-row">
         <span class="summary-label">{{ $t('total') }}</span>
-        <span class="summary-value">{{ formatPrice(receipt.total) }}</span>
+        <div class="summary-amounts">
+          <span class="summary-value">{{ formatPrice(receipt.total) }}</span>
+          <template v-if="totalSecondary">
+            <span class="summary-divider" aria-hidden="true" />
+            <bdi class="summary-secondary">{{ totalSecondary }}</bdi>
+          </template>
+        </div>
       </div>
     </div>
 
@@ -489,6 +495,17 @@ const getCurrencySymbol = () => {
   }
   return state.lang === 'ar' ? 'ل.ل.' : 'LBP'
 }
+
+/** Cart total in the other currency (USD when the receipt is LBP, and vice versa). */
+const totalSecondary = computed(() => {
+  const total = Number(receipt.total)
+  const rate = Number(state.exchangeRate)
+  if (!Number.isFinite(total) || total <= 0 || !(rate > 0)) return ''
+  if (isDollarCurrency(receipt.currency)) {
+    return `${Math.round(total * rate).toLocaleString('en-US')} ${state.lang === 'ar' ? 'ل.ل.' : 'LBP'}`
+  }
+  return `$${(total / rate).toFixed(2)}`
+})
 
 const formatPrice = (price) => {
   if (!price && price !== 0) return '0'
@@ -1218,6 +1235,41 @@ function loadDraft({ id, details, items }) {
   color: #ffffff;
   font-weight: 700;
   margin-left: 0.35rem;
+}
+
+/* Fixed visual order in both languages: LBP | USD */
+.summary-amounts {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  direction: ltr;
+  margin-inline-end: 0.35rem;
+}
+
+.summary-amounts .summary-value,
+[dir="rtl"] .summary-amounts .summary-value {
+  margin: 0;
+  line-height: 1;
+}
+
+.summary-divider {
+  flex-shrink: 0;
+  width: 1.5px;
+  height: 1.25rem;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.summary-secondary {
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.85);
+  white-space: nowrap;
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .summary-value {

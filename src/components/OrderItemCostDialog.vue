@@ -34,13 +34,26 @@
         </div>
 
         <template v-else>
-          <section class="ocd-summary" :class="{ 'ocd-summary--single': lineProfit == null }">
+          <section
+            class="ocd-summary"
+            :class="{ 'ocd-summary--two': summaryCount === 2, 'ocd-summary--single': summaryCount === 1 }"
+          >
             <div class="ocd-stat">
               <span class="ocd-cap">{{ $t('sellingPrice') }}</span>
               <strong class="ocd-stat__value ocd-num">{{ formatSelling(item?.unitPrice) }}</strong>
               <span v-if="item?.discounted" class="ocd-stat__sub">
                 <s class="ocd-num">{{ formatSelling(item?.listPrice) }}</s>
                 <span>{{ $t('priceBeforeDiscount') }}</span>
+              </span>
+            </div>
+
+            <div v-if="lastBuying" class="ocd-stat ocd-stat--last">
+              <span class="ocd-cap">{{ $t('lastBuyingPrice') }}</span>
+              <strong class="ocd-stat__value ocd-num">
+                <bdi>{{ lastBuying.main }}</bdi>
+              </strong>
+              <span v-if="lastBuying.original" class="ocd-stat__sub">
+                <bdi class="ocd-num">{{ lastBuying.original }}</bdi>
               </span>
             </div>
 
@@ -221,6 +234,19 @@ const lots = computed(() => {
     .filter((batch) => Number(batch?.availableQuantity ?? 0) > 0 || unitsByBatch.has(batch.id))
     .map((batch) => ({ batch, units: unitsByBatch.get(batch.id) ?? 0 }))
 })
+
+/**
+ * Most recent purchase still in stock. Batches come newest intake first and stock is sold
+ * oldest first, so if the newest batch is sold out every older one is too.
+ */
+const lastBatch = computed(() => {
+  const rows = batches.value || []
+  return rows.find((batch) => Number(batch?.availableQuantity ?? 0) > 0) ?? null
+})
+
+const lastBuying = computed(() => (lastBatch.value ? lotBuying(lastBatch.value) : null))
+
+const summaryCount = computed(() => 1 + (lastBuying.value ? 1 : 0) + (lineProfit.value != null ? 1 : 0))
 
 const lineProfit = computed(() => {
   const rows = allocations.value
@@ -585,8 +611,12 @@ watch(() => props.modelValue, (open) => {
 /* ── summary: selling price + overall profit ── */
 .ocd-summary {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.7rem;
+}
+
+.ocd-summary--two {
+  grid-template-columns: 1fr 1fr;
 }
 
 .ocd-summary--single {

@@ -466,21 +466,42 @@ export default {
       itemDialog.value = true
     }
 
+    const applySavedItem = (item, previousId) => {
+      const inSelectedCategory = cat.value === 'all' || String(item.categoryId) === String(cat.value)
+      if (inSelectedCategory) {
+        upsertItem(item, previousId)
+      } else {
+        if (previousId) removeItem(previousId)
+        removeItem(item.id)
+      }
+    }
+
     const onItemSaved = ({ item }) => {
       const previousId = editingItem.value?.id
       const wasEdit = !!editingItem.value
       if (item?.id) {
-        const inSelectedCategory = cat.value === 'all' || String(item.categoryId) === String(cat.value)
-        if (inSelectedCategory) {
-          upsertItem(item, previousId)
-        } else {
-          if (previousId) removeItem(previousId)
-          removeItem(item.id)
-        }
+        // Save response has no stock total; show the item now, then refresh the badge from the server.
+        const existing = filtered.value.find((r) => String(r.id) === String(previousId ?? item.id))
+        applySavedItem(
+          existing?.availableStock != null ? { ...item, availableStock: existing.availableStock } : item,
+          previousId
+        )
+        refreshSavedItemStock(item)
       }
       itemDialog.value = false
       editingItem.value = null
       $notification(wasEdit ? $t('itemUpdated') : $t('itemCreated'), 'success')
+    }
+
+    const refreshSavedItemStock = async (item) => {
+      if (!item?.barcode) return
+      try {
+        const res = await ItemService.getItemByBarcode(item.barcode)
+        const fresh = res?.data?.data
+        if (fresh?.id) applySavedItem(fresh, item.id)
+      } catch {
+        // Keep the optimistic row if the refresh fails.
+      }
     }
 
     const deleteItem = async (itemId) => {

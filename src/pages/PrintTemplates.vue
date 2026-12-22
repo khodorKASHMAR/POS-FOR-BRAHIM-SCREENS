@@ -88,24 +88,6 @@
                 </button>
               </div>
             </div>
-            <div class="setting-tile">
-              <div class="setting-tile__head">
-                <span class="setting-tile__icon"><v-icon size="17">mdi-format-size</v-icon></span>
-                {{ $t('printFontSize') }}
-                <span class="setting-tile__value">{{ draft.fontSize }}px</span>
-              </div>
-              <v-slider
-                v-model="draft.fontSize"
-                :min="RECEIPT_FONT_SIZE.min"
-                :max="RECEIPT_FONT_SIZE.max"
-                :step="1"
-                :disabled="loading"
-                :aria-label="$t('printFontSize')"
-                color="primary"
-                density="compact"
-                hide-details
-              />
-            </div>
           </div>
 
           <div class="section-head">
@@ -178,29 +160,9 @@
                         v-for="field in inputFields(block)"
                         :key="field.key"
                         class="field"
-                        :class="{
-                          'field--wide': field.input === 'textarea' || field.input === 'slider' || field.key === 'phone'
-                        }"
+                        :class="{ 'field--wide': field.input === 'textarea' || field.key === 'phone' }"
                       >
-                        <div v-if="field.input === 'slider'" class="field-slider">
-                          <div class="field-slider__head">
-                            <span>{{ $t(field.labelKey) }}</span>
-                            <span class="setting-tile__value">{{ sliderValue(block, field) }}{{ field.unit }}</span>
-                          </div>
-                          <v-slider
-                            :model-value="sliderValue(block, field)"
-                            :min="field.min"
-                            :max="field.max"
-                            :step="field.step"
-                            :aria-label="$t(field.labelKey)"
-                            color="primary"
-                            density="compact"
-                            hide-details
-                            @update:model-value="block.props[field.key] = $event"
-                          />
-                        </div>
                         <v-textarea
-                          v-else-if="field.input === 'textarea'"
                           v-if="field.input === 'textarea'"
                           v-model="block.props[field.key]"
                           :label="$t(field.labelKey)"
@@ -217,6 +179,25 @@
                           density="compact"
                           variant="outlined"
                           hide-details
+                        />
+                      </div>
+                    </div>
+                    <div v-if="sliderFields(block).length" class="slider-grid">
+                      <div v-for="field in sliderFields(block)" :key="field.key" class="field-slider">
+                        <div class="field-slider__head">
+                          <span>{{ $t(field.labelKey) }}</span>
+                          <span class="setting-tile__value">{{ sliderValue(block, field) }}{{ field.unit }}</span>
+                        </div>
+                        <v-slider
+                          :model-value="sliderValue(block, field)"
+                          :min="field.min"
+                          :max="field.max"
+                          :step="field.step"
+                          :aria-label="$t(field.labelKey)"
+                          color="primary"
+                          density="compact"
+                          hide-details
+                          @update:model-value="block.props[field.key] = $event"
                         />
                       </div>
                     </div>
@@ -368,10 +349,8 @@ import PrintTemplateService from '../services/PrintTemplateService'
 import {
   blockMeta,
   isFieldOn,
-  normalizeFontSize,
   normalizeReceiptBlocks,
   RECEIPT_CURRENCY_OPTIONS,
-  RECEIPT_FONT_SIZE,
   RECEIPT_LANGUAGE_OPTIONS
 } from '../print/blockTypes'
 import {
@@ -416,7 +395,6 @@ function snapshot() {
   return JSON.stringify({
     receiptCurrency: draft.receiptCurrency,
     receiptLanguage: draft.receiptLanguage,
-    fontSize: draft.fontSize,
     blocks: draft.blocks
   })
 }
@@ -432,7 +410,6 @@ function applyTemplate(data) {
   draft.paperWidthMm = data.paperWidthMm || 80
   draft.receiptCurrency = RECEIPT_CURRENCY_OPTIONS.includes(data.receiptCurrency) ? data.receiptCurrency : 'SYSTEM'
   draft.receiptLanguage = RECEIPT_LANGUAGE_OPTIONS.includes(data.receiptLanguage) ? data.receiptLanguage : 'SYSTEM'
-  draft.fontSize = normalizeFontSize(data.fontSize)
   draft.blocks = normalizeReceiptBlocks(data.blocks, createDefaultReceiptBlocks())
 }
 
@@ -491,11 +468,15 @@ function toggleField(block, field) {
 
 function sliderValue(block, field) {
   const n = Number(block.props?.[field.key])
-  return Number.isFinite(n) ? n : field.default
+  return Number.isFinite(n) ? Math.min(field.max, Math.max(field.min, n)) : field.default
 }
 
 function inputFields(block) {
-  return blockMeta(block.type).fields.filter((f) => f.input !== 'boolean')
+  return blockMeta(block.type).fields.filter((f) => f.input !== 'boolean' && f.input !== 'slider')
+}
+
+function sliderFields(block) {
+  return blockMeta(block.type).fields.filter((f) => f.input === 'slider')
 }
 
 function canOpen(block) {
@@ -577,7 +558,6 @@ async function save() {
       paperWidthMm: draft.paperWidthMm,
       receiptCurrency: draft.receiptCurrency,
       receiptLanguage: draft.receiptLanguage,
-      fontSize: draft.fontSize,
       blocks: draft.blocks
     }
     const response = await PrintTemplateService.savePrintTemplate(TEMPLATE_CODE, payload)
@@ -1198,6 +1178,19 @@ onMounted(load)
 
 .field--wide {
   grid-column: 1 / -1;
+}
+
+.slider-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem 1.2rem;
+  margin-top: 0.6rem;
+}
+
+@media (max-width: 600px) {
+  .slider-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .field-slider__head {

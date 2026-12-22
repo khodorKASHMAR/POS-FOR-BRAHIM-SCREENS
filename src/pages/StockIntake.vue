@@ -86,10 +86,6 @@
           </div>
           <div class="stock-defaults-grid">
             <div class="stock-field">
-              <label>{{ $t('intakeDate') }}</label>
-              <PosDateInput v-model="batchHeader.intakeDate" :placeholder="$t('intakeDate')" />
-            </div>
-            <div class="stock-field">
               <label>{{ $t('supplierName') }} <small>({{ $t('optional') }})</small></label>
               <input
                 v-model="batchHeader.supplierName"
@@ -187,8 +183,8 @@
               <div class="stock-lines-table">
                 <div class="stock-lines-head" role="row">
                   <span class="stock-col-label stock-col-label--start">{{ $t('item') }}</span>
-                  <span class="stock-col-label">{{ $t('quantity') }}</span>
-                  <span class="stock-col-label">{{ $t('buyingPrice') }}</span>
+                  <span class="stock-col-label">{{ $t('quantity') }}<i class="stock-required-mark">*</i></span>
+                  <span class="stock-col-label">{{ $t('buyingPrice') }}<i class="stock-required-mark">*</i></span>
                   <span class="stock-col-label stock-col-label--spacer" aria-hidden="true" />
                   <span class="stock-col-label stock-col-label--spacer" aria-hidden="true" />
                 </div>
@@ -220,7 +216,11 @@
                     </div>
                   </div>
 
-                  <div class="quantity-controls" :aria-label="$t('quantity')">
+                  <div
+                    class="quantity-controls"
+                    :class="{ 'is-invalid': isLineQtyInvalid(line) }"
+                    :aria-label="$t('quantity')"
+                  >
                     <button
                       type="button"
                       class="quantity-btn"
@@ -235,9 +235,8 @@
                       class="quantity-value"
                       dir="ltr"
                       :aria-label="$t('quantity')"
-                      :value="line.quantity || 1"
+                      :value="line.quantity ?? ''"
                       @input="onLineQtyInput(line, $event)"
-                      @blur="onLineQtyBlur(line)"
                     />
                     <button
                       type="button"
@@ -254,7 +253,9 @@
                     type="number"
                     min="0"
                     :step="isDollarCurrency(line.buyingCurrency) ? 0.01 : 1"
+                    placeholder="0"
                     class="stock-input buy-price-input"
+                    :class="{ 'is-invalid': isLinePriceInvalid(line) }"
                     :aria-label="$t('buyingPrice')"
                   />
                   <button
@@ -765,20 +766,7 @@ function openImagePreview(src, name = '') {
   imagePreview.value = { open: true, src, name: name || '' }
 }
 
-function todayIsoDate() {
-  const d = new Date()
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
-function toApiDateTime(dateStr) {
-  if (!dateStr) return null
-  if (String(dateStr).includes('T')) return `${String(dateStr)}:00`.slice(0, 19)
-  return `${dateStr}T00:00:00`
-}
-
 const batchHeader = ref({
-  intakeDate: todayIsoDate(),
   supplierName: '',
   buyingRate: state.exchangeRate || 89500
 })
@@ -955,9 +943,26 @@ function onLineQtyInput(line, event) {
   line.quantity = Number.isFinite(n) && n > 0 ? n : ''
 }
 
-function onLineQtyBlur(line) {
-  const n = Number(line.quantity)
-  line.quantity = Number.isFinite(n) && n > 0 ? n : 1
+const submitAttempted = ref(false)
+
+function isBlankNumber(v) {
+  return v === '' || v === null || v === undefined || Number.isNaN(Number(v))
+}
+
+function lineQtyMissing(line) {
+  return isBlankNumber(line.quantity) || Number(line.quantity) <= 0
+}
+
+function linePriceMissing(line) {
+  return isBlankNumber(line.buyingPrice) || Number(line.buyingPrice) < 0
+}
+
+function isLineQtyInvalid(line) {
+  return submitAttempted.value && lineQtyMissing(line)
+}
+
+function isLinePriceInvalid(line) {
+  return submitAttempted.value && linePriceMissing(line)
 }
 
 async function onBarcodeScanned(code) {
@@ -982,7 +987,7 @@ function addItemToBatch(item, stockOverride = null) {
     existing.quantity = Number(existing.quantity || 0) + qtyAdd
     if (!existing.image && item.image) existing.image = item.image
     if (stockOverride) {
-      existing.buyingPrice = Number(stockOverride.buyingPrice ?? existing.buyingPrice ?? 0)
+      existing.buyingPrice = stockOverride.buyingPrice ?? existing.buyingPrice ?? ''
       existing.buyingCurrency = stockOverride.buyingCurrency ?? existing.buyingCurrency
     }
   } else {
@@ -991,7 +996,7 @@ function addItemToBatch(item, stockOverride = null) {
       itemName: itemName(item),
       image: item.image || null,
       quantity: qtyAdd,
-      buyingPrice: Number(stockOverride?.buyingPrice ?? item.buyingPrice ?? 0),
+      buyingPrice: stockOverride?.buyingPrice ?? item.buyingPrice ?? '',
       buyingCurrency: stockOverride?.buyingCurrency ?? item.buyingCurrency ?? CurrencyEnum.DOLLAR
     })
   }
@@ -1017,6 +1022,7 @@ function removeLine(idx) {
 
 function clearBatch() {
   draftLines.value = []
+  submitAttempted.value = false
 }
 
 function toggleLineCurrency(line) {
@@ -1047,18 +1053,16 @@ const historyDepletedCount = computed(() =>
 
 async function submitBatch() {
   if (!draftLines.value.length || savingBatch.value) return
-  for (const line of draftLines.value) {
-    if (!line.quantity || line.quantity <= 0 || line.buyingPrice == null || line.buyingPrice < 0) {
-      $notification($t('invalidStockLine'), 'error')
-      return
-    }
+  submitAttempted.value = true
+  if (draftLines.value.some((line) => lineQtyMissing(line) || linePriceMissing(line))) {
+    $notification($t('invalidStockLine'), 'error')
+    return
   }
 
   savingBatch.value = true
   try {
     const rate = Number(batchHeader.value.buyingRate || state.exchangeRate || 89500)
     const payload = {
-      intakeDate: toApiDateTime(batchHeader.value.intakeDate),
       supplierName: batchHeader.value.supplierName || null,
       buyingRate: rate,
       items: draftLines.value.map((l) => ({
@@ -1072,7 +1076,7 @@ async function submitBatch() {
     await StockItemService.saveBatch(payload)
     $notification($t('stockBatchSaved'), 'success')
     draftLines.value = []
-    batchHeader.value.intakeDate = todayIsoDate()
+    submitAttempted.value = false
   } catch {
     $notification($t('stockBatchSaveFailed'), 'error')
   } finally {
@@ -1683,8 +1687,15 @@ input[type='number'] {
 /* Responsive top batch defaults */
 .stock-defaults-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-  gap: 10px;
+  grid-template-columns: minmax(0, 2fr) minmax(150px, 1fr);
+  gap: 12px;
+  align-items: end;
+}
+
+@media (max-width: 600px) {
+  .stock-defaults-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .stock-filters-grid {
@@ -1946,6 +1957,20 @@ input[type='number'] {
 .quantity-value::-webkit-inner-spin-button {
   -webkit-appearance: none;
   margin: 0;
+}
+
+.stock-required-mark {
+  margin-inline-start: 0.2rem;
+  font-style: normal;
+  font-weight: 800;
+  color: #ef5b5b;
+}
+
+.stock-input.is-invalid,
+.quantity-controls.is-invalid {
+  background: #fff6f6;
+  border-color: #ef4444;
+  box-shadow: inset 0 0 0 1px #ef4444;
 }
 
 .buy-price-input {

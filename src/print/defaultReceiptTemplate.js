@@ -1,4 +1,4 @@
-import { PRICE_FONT_SIZE, RECEIPT_FONT_SIZE } from './blockTypes'
+import { textStyleDefaults } from './blockTypes'
 
 /**
  * Default RECEIPT_80 template used as API fallback and builder reset.
@@ -14,14 +14,15 @@ export function createDefaultReceiptBlocks() {
         shopNameAr: 'متجر نقاط البيع',
         address: '',
         addressAr: '',
-        phone: ''
+        phone: '',
+        ...textStyleDefaults('header')
       }
     },
     {
       id: 'meta-1',
       type: 'META',
       enabled: true,
-      props: {}
+      props: { ...textStyleDefaults('meta') }
     },
     {
       id: 'items-1',
@@ -31,10 +32,9 @@ export function createDefaultReceiptBlocks() {
         showBasePrice: true,
         showDiscount: true,
         showPriceAfterDiscount: true,
-        boldBasePrice: false,
-        boldDiscount: false,
-        boldPriceAfterDiscount: false,
-        priceFontSize: PRICE_FONT_SIZE.default
+        ...textStyleDefaults('itemName'),
+        ...textStyleDefaults('itemDetails'),
+        ...textStyleDefaults('itemAmount')
       }
     },
     {
@@ -45,14 +45,15 @@ export function createDefaultReceiptBlocks() {
         showTotalUsd: true,
         showTotalLbp: true,
         showSubtotal: true,
-        showTotalDiscount: true
+        showTotalDiscount: true,
+        ...textStyleDefaults('totals')
       }
     },
     {
       id: 'custom-1',
       type: 'CUSTOM_TEXT',
       enabled: false,
-      props: { textEn: '', textAr: '' }
+      props: { textEn: '', textAr: '', ...textStyleDefaults('customText') }
     },
     {
       id: 'footer-1',
@@ -60,7 +61,8 @@ export function createDefaultReceiptBlocks() {
       enabled: true,
       props: {
         footerEn: 'Thank you for your visit',
-        footerAr: 'شكراً لزيارتكم'
+        footerAr: 'شكراً لزيارتكم',
+        ...textStyleDefaults('footer')
       }
     },
     {
@@ -81,7 +83,6 @@ export function createDefaultReceiptTemplate() {
     paperWidthMm: 80,
     receiptCurrency: 'SYSTEM',
     receiptLanguage: 'SYSTEM',
-    fontSize: RECEIPT_FONT_SIZE.default,
     blocks: createDefaultReceiptBlocks()
   }
 }

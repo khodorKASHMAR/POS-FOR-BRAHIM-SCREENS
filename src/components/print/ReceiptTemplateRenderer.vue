@@ -2,19 +2,19 @@
   <div
     class="thermal-receipt"
     :class="{ 'thermal-receipt--rtl': isRtl }"
-    :style="{ width: `${paperWidthMm}mm`, fontSize: `${fontSizePx}px` }"
+    :style="{ width: `${paperWidthMm}mm` }"
     :dir="isRtl ? 'rtl' : 'ltr'"
   >
     <template v-for="block in enabledBlocks" :key="block.id">
       <!-- HEADER -->
-      <div v-if="block.type === 'HEADER'" class="block block-header">
+      <div v-if="block.type === 'HEADER'" class="block block-header" :style="textStyle(block.props, 'header')">
         <div class="shop-name">{{ headerName(block) }}</div>
         <div v-if="headerAddress(block)" class="shop-line">{{ headerAddress(block) }}</div>
         <div v-if="block.props?.phone" class="shop-line">{{ block.props.phone }}</div>
       </div>
 
       <!-- META -->
-      <div v-else-if="block.type === 'META'" class="block block-meta">
+      <div v-else-if="block.type === 'META'" class="block block-meta" :style="textStyle(block.props, 'meta')">
         <div class="meta-row">
           <span>{{ tr('date') }}</span>
           <span>{{ formatDate(details?.receiptDate) }}</span>
@@ -34,34 +34,37 @@
       </div>
 
       <!-- ITEMS -->
-      <div v-else-if="block.type === 'ITEMS'" class="block block-items" :style="itemsStyle(block)">
-        <div class="items-grid items-head">
+      <div v-else-if="block.type === 'ITEMS'" class="block block-items">
+        <div class="items-grid items-head" :style="{ fontSize: textStyle(block.props, 'itemDetails').fontSize }">
           <span>{{ tr('name') }}</span>
           <span class="col-qty">{{ tr('qty') }}</span>
           <span class="col-amt">{{ tr('subtotal') }}</span>
         </div>
         <div v-for="(row, idx) in items" :key="`${row.itemId}-${idx}`" class="items-grid item-row">
           <div class="item-name-cell">
-            <div class="item-name">{{ itemName(row) }}</div>
-            <div v-if="itemExtras(block, row).length" class="item-extras">
+            <div class="item-name" :style="textStyle(block.props, 'itemName')">{{ itemName(row) }}</div>
+            <div
+              v-if="itemExtras(block, row).length"
+              class="item-extras"
+              :style="textStyle(block.props, 'itemDetails')"
+            >
               <span
                 v-for="extra in itemExtras(block, row)"
                 :key="extra.key"
                 class="item-extra"
-                :class="{ 'item-extra--bold': extra.bold }"
               >
                 {{ extra.label }}: <span class="amt">{{ extra.value }}</span>
               </span>
             </div>
           </div>
-          <span class="col-qty">×{{ row.quantity ?? 0 }}</span>
-          <span class="col-amt amt">{{ money(row.subTotal) }}</span>
+          <span class="col-qty" :style="textStyle(block.props, 'itemAmount')">×{{ row.quantity ?? 0 }}</span>
+          <span class="col-amt amt" :style="textStyle(block.props, 'itemAmount')">{{ money(row.subTotal) }}</span>
         </div>
         <div v-if="!items.length" class="empty-items">{{ tr('noReceiptItems') }}</div>
       </div>
 
       <!-- TOTALS -->
-      <div v-else-if="block.type === 'TOTALS'" class="block block-totals">
+      <div v-else-if="block.type === 'TOTALS'" class="block block-totals" :style="textStyle(block.props, 'totals')">
         <table class="sum-box">
           <tbody>
             <tr v-if="showSumRow(block, 'subtotal')">
@@ -103,12 +106,16 @@
       </div>
 
       <!-- CUSTOM_TEXT -->
-      <div v-else-if="block.type === 'CUSTOM_TEXT'" class="block block-custom">
+      <div
+        v-else-if="block.type === 'CUSTOM_TEXT'"
+        class="block block-custom"
+        :style="textStyle(block.props, 'customText')"
+      >
         <p v-if="customText(block)" class="custom-text">{{ customText(block) }}</p>
       </div>
 
       <!-- FOOTER -->
-      <div v-else-if="block.type === 'FOOTER'" class="block block-footer">
+      <div v-else-if="block.type === 'FOOTER'" class="block block-footer" :style="textStyle(block.props, 'footer')">
         <div class="dashed" />
         <p class="footer-text">{{ footerText(block) }}</p>
       </div>
@@ -140,7 +147,7 @@ import {
   uiCurrencyToEnum,
   unitPriceInReceiptCurrency
 } from '../../constants/currency'
-import { normalizeFontSize, normalizePriceFontSize } from '../../print/blockTypes'
+import { textStyle } from '../../print/blockTypes'
 import { PRINTER_DOTS } from '../../print/escpos'
 import { installReceiptFont } from '../../print/receiptFont'
 
@@ -197,18 +204,9 @@ const totalQty = computed(() =>
 )
 
 const paperWidthMm = computed(() => Number(props.template?.paperWidthMm) || 80)
-const fontSizePx = computed(() => normalizeFontSize(props.template?.fontSize))
-
 const enabledBlocks = computed(() =>
   (props.template?.blocks || []).filter((b) => b && b.enabled !== false)
 )
-
-/** Amounts column size comes from the ITEMS block props (font size in px, width as % of the paper). */
-function itemsStyle(block) {
-  return {
-    '--price-font-size': `${normalizePriceFontSize(block.props?.priceFontSize)}px`
-  }
-}
 
 function headerName(block) {
   if (activeLang.value === 'ar') return block.props?.shopNameAr || block.props?.shopName || ''
@@ -248,37 +246,30 @@ function barcodePayload(value) {
 
 function drawReceiptBarcode(el, value) {
   if (!el || !value) return
-  let tries = 0
-  const paint = () => {
-    const parentWidth = el.parentElement?.clientWidth || 0
-    if (!parentWidth && tries < 6) {
-      tries += 1
-      requestAnimationFrame(paint)
-      return
-    }
-    const payload = barcodePayload(value)
-    try {
-      JsBarcode(el, payload, {
-        format: 'CODE128',
-        width: 1,
-        height: 92,
-        displayValue: false,
-        margin: 14,
-        marginTop: 6,
-        marginBottom: 2,
-        background: '#ffffff',
-        lineColor: '#000000'
-      })
-    } catch {
-      return
-    }
-    const receiptWidth = el.closest('.thermal-receipt')?.offsetWidth || 302
-    const cssWidth = el.width * (receiptWidth / PRINTER_DOTS)
-    const maxCss = Math.max(120, (parentWidth || cssWidth) - 2)
-    el.style.width = `${Math.min(cssWidth, maxCss)}px`
-    el.style.height = 'auto'
+  const payload = barcodePayload(value)
+  // Draw synchronously: the print job rasterizes the receipt right after render, and
+  // requestAnimationFrame never fires while the window is hidden/throttled, which left an empty canvas.
+  try {
+    JsBarcode(el, payload, {
+      format: 'CODE128',
+      width: 1,
+      height: 92,
+      displayValue: false,
+      margin: 14,
+      marginTop: 6,
+      marginBottom: 2,
+      background: '#ffffff',
+      lineColor: '#000000'
+    })
+  } catch {
+    return
   }
-  requestAnimationFrame(paint)
+  const parentWidth = el.parentElement?.clientWidth || 0
+  const receiptWidth = el.closest('.thermal-receipt')?.offsetWidth || 302
+  const cssWidth = el.width * (receiptWidth / PRINTER_DOTS)
+  const maxCss = Math.max(120, (parentWidth || cssWidth) - 2)
+  el.style.width = `${Math.min(cssWidth, maxCss)}px`
+  el.style.height = 'auto'
 }
 
 function showSumRow(block, kind) {
@@ -436,22 +427,20 @@ function itemExtras(block, row) {
   const { base, after, discount } = unitPrices(row)
   const extras = []
   if (p.showBasePrice !== false) {
-    extras.push({ key: 'base', label: tr('basePrice'), value: money(base), bold: p.boldBasePrice === true })
+    extras.push({ key: 'base', label: tr('basePrice'), value: money(base) })
   }
   if (discount > 0 && p.showDiscount !== false) {
     extras.push({
       key: 'disc',
       label: tr('discount'),
-      value: row.isDiscountPercent ? `${discount}%` : money(discount),
-      bold: p.boldDiscount === true
+      value: row.isDiscountPercent ? `${discount}%` : money(discount)
     })
   }
   if (discount > 0 && p.showPriceAfterDiscount !== false) {
     extras.push({
       key: 'after',
       label: tr('priceAfterDiscount'),
-      value: money(after),
-      bold: p.boldPriceAfterDiscount === true
+      value: money(after)
     })
   }
   return extras
@@ -501,7 +490,6 @@ function itemExtras(block, row) {
 
 .shop-name {
   font-size: 1.25em;
-  font-weight: 700;
   letter-spacing: 0.02em;
   text-transform: uppercase;
 }
@@ -544,7 +532,6 @@ function itemExtras(block, row) {
   padding-bottom: 3px;
   margin-bottom: 2px;
   font-weight: 700;
-  font-size: 0.92em;
 }
 
 .col-qty,
@@ -557,8 +544,6 @@ function itemExtras(block, row) {
 }
 
 .item-row .col-amt {
-  font-size: var(--price-font-size, 14px);
-  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
@@ -576,7 +561,6 @@ function itemExtras(block, row) {
 }
 
 .item-name {
-  font-weight: 700;
   overflow-wrap: anywhere;
 }
 
@@ -586,17 +570,10 @@ function itemExtras(block, row) {
   column-gap: 8px;
   row-gap: 1px;
   margin-top: 2px;
-  font-size: 0.84em;
 }
 
 .item-extra {
   white-space: nowrap;
-  opacity: 0.85;
-}
-
-.item-extra--bold {
-  font-weight: 700;
-  opacity: 1;
 }
 
 .empty-items {
@@ -612,6 +589,8 @@ function itemExtras(block, row) {
 
 .sum-box {
   width: 100%;
+  font-size: inherit;
+  font-weight: inherit;
   border-collapse: collapse;
   table-layout: fixed;
 }
@@ -621,26 +600,20 @@ function itemExtras(block, row) {
   padding: 3px 4px;
   text-align: center;
   vertical-align: middle;
-  font-weight: 700;
-  /* The font has no weight above bold; a thin stroke makes the sum box print heavier on thermal paper. */
-  -webkit-text-stroke: 0.4px currentColor;
 }
 
 .sum-box__num {
   width: 46%;
-  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .sum-box__qty {
   width: 18%;
-  font-weight: 700;
 }
 
 .sum-box__grand .sum-box__num,
 .sum-box__alt .sum-box__num {
   font-size: 1.22em;
-  font-weight: 800;
 }
 
 .sum-box__grand td,

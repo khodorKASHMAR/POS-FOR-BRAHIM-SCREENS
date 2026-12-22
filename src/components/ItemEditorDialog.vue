@@ -255,11 +255,12 @@
                     </div>
                     <div class="ied-tray__nums ied-tray__nums--add">
                       <div class="ied-f">
-                        <div class="ied-label">{{ $t('quantity') }}</div>
+                        <div class="ied-label">{{ $t('quantity') }}<i>*</i></div>
                         <v-text-field
                           v-model.number="inlineStockForm.quantity"
                           type="number"
                           min="1"
+                          :error="inlineStockQtyInvalid"
                           variant="outlined"
                           density="compact"
                           hide-details
@@ -267,11 +268,12 @@
                         />
                       </div>
                       <div class="ied-f">
-                        <div class="ied-label">{{ $t('buyingPrice') }}</div>
+                        <div class="ied-label">{{ $t('buyingPrice') }}<i>*</i></div>
                         <v-text-field
                           v-model.number="inlineStockForm.buyingPrice"
                           type="number"
                           min="0"
+                          :error="inlineStockPriceInvalid"
                           variant="outlined"
                           density="compact"
                           hide-details
@@ -930,8 +932,8 @@ const emptyItemForm = () => ({
 })
 
 const emptyOpeningStock = () => ({
-  quantity: 1,
-  buyingPrice: 0,
+  quantity: '',
+  buyingPrice: '',
   buyingCurrency: CurrencyEnum.DOLLAR,
   buyingRate: Number(state.exchangeRate ?? 89500),
   supplierName: '',
@@ -940,6 +942,18 @@ const emptyOpeningStock = () => ({
 
 const itemForm = ref(emptyItemForm())
 const inlineStockForm = ref(emptyOpeningStock())
+const inlineStockSubmitted = ref(false)
+
+const isBlankNumber = (v) => v === '' || v === null || v === undefined || Number.isNaN(Number(v))
+/** Red (required) state for the add-batch fields; shown after a failed add attempt, then live. */
+const inlineStockQtyInvalid = computed(() =>
+  inlineStockSubmitted.value &&
+  (isBlankNumber(inlineStockForm.value.quantity) || Number(inlineStockForm.value.quantity) <= 0)
+)
+const inlineStockPriceInvalid = computed(() =>
+  inlineStockSubmitted.value &&
+  (isBlankNumber(inlineStockForm.value.buyingPrice) || Number(inlineStockForm.value.buyingPrice) < 0)
+)
 
 const isEditing = computed(() => !!props.item?.id)
 const isSellingDollar = computed(() => isDollarCurrency(itemForm.value.sellingCurrency))
@@ -1405,6 +1419,8 @@ function openImagePreview() {
 
 function closeInlineStockForm() {
   showInlineStockForm.value = false
+  inlineStockSubmitted.value = false
+  inlineStockSubmitted.value = false
   inlineStockForm.value = emptyOpeningStock()
 }
 
@@ -1415,6 +1431,7 @@ function toggleInlineStockForm() {
   }
   cancelEditBatch()
   showInlineStockForm.value = true
+  inlineStockSubmitted.value = false
   inlineStockForm.value = emptyOpeningStock()
 }
 
@@ -1445,7 +1462,8 @@ async function loadInlineBatches(itemId) {
 
 /** Stage a new batch locally — sent with item save. */
 function commitAddBatch() {
-  if (!inlineStockForm.value.quantity || inlineStockForm.value.quantity <= 0 || inlineStockForm.value.buyingPrice < 0) {
+  inlineStockSubmitted.value = true
+  if (inlineStockQtyInvalid.value || inlineStockPriceInvalid.value) {
     $notification($t('invalidStockLine'), 'error')
     return
   }
@@ -1467,6 +1485,7 @@ function commitAddBatch() {
     ...inlineBatches.value
   ]
   showInlineStockForm.value = false
+  inlineStockSubmitted.value = false
   inlineStockForm.value = emptyOpeningStock()
 }
 
@@ -1672,6 +1691,7 @@ function resetDialogState() {
   originalBatches.value = []
   inlineStockLoading.value = false
   showInlineStockForm.value = false
+  inlineStockSubmitted.value = false
   inlineStockForm.value = emptyOpeningStock()
   if (itemImageInputRef.value) itemImageInputRef.value.value = ''
 }
